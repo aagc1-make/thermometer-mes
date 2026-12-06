@@ -12,11 +12,6 @@ import com.ktg.common.exception.ServiceException;
 import com.ktg.common.utils.DateUtils;
 import com.ktg.common.utils.StringUtils;
 import com.ktg.mes.linkage.SalesNoticeLinkageService;
-import com.ktg.mes.linkage.SalesQualityLinkageService;
-import com.ktg.mes.wm.domain.WmProductSales;
-import com.ktg.mes.wm.domain.WmProductSalesLine;
-import com.ktg.mes.wm.service.IWmProductSalesService;
-import com.ktg.mes.wm.service.IWmProductSalesLineService;
 import com.ktg.mes.md.domain.MdProductBom;
 import com.ktg.mes.md.service.IMdProductBomService;
 import com.ktg.mes.pro.domain.ProWorkorder;
@@ -25,6 +20,9 @@ import com.ktg.mes.pro.service.IProWorkorderBomService;
 import com.ktg.mes.pro.service.IProWorkorderLineService;
 import com.ktg.mes.pro.service.IProWorkorderService;
 import com.ktg.mes.qc.domain.QcOqc;
+import com.ktg.mes.qc.domain.QcTemplateProduct;
+import com.ktg.mes.qc.service.IQcOqcService;
+import com.ktg.mes.qc.service.IQcTemplateProductService;
 import com.ktg.mes.wm.domain.WmSalesNotice;
 import com.ktg.mes.wm.domain.WmSalesNoticeLine;
 import com.ktg.mes.wm.domain.WmSalesOrder;
@@ -43,7 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 客户销售订单Service业务层处理
  *
- * <p>订单确认生成工单和发货草稿，出货检验沿用销售出库提交后的放行流程。</p>
+ * <p>订单是整条业务链路的源头：确认下单后可一键生成生产工单、出货检验单、发货通知单；
+ * 下游单据通过订单号（order_code / so_code）与订单行回写的工单号、检验单号关联，
+ * 发货通知确认后再自动生成销售出库草稿，实现「订单 → 工单 → 质检 → 发货」全链路可追溯。</p>
  *
  * @author ktg
  * @date 2026-11-14
@@ -85,13 +85,10 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
     private SalesNoticeLinkageService salesNoticeLinkageService;
 
     @Autowired
-    private SalesQualityLinkageService salesQualityLinkageService;
+    private IQcOqcService qcOqcService;
 
     @Autowired
-    private IWmProductSalesService productSalesService;
-
-    @Autowired
-    private IWmProductSalesLineService productSalesLineService;
+    private IQcTemplateProductService qcTemplateProductService;
 
     @Autowired
     private WmBarCodeUtil wmBarCodeUtil;
@@ -151,7 +148,6 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
     @Transactional(rollbackFor = Exception.class)
     public int updateWmSalesOrder(WmSalesOrder wmSalesOrder)
     {
-        wmSalesOrderMapper.lockOrder(wmSalesOrder.getOrderId());
         WmSalesOrder existing = wmSalesOrderMapper.selectWmSalesOrderByOrderId(wmSalesOrder.getOrderId());
         if (existing == null)
         {
@@ -179,7 +175,6 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
     {
         for (Long orderId : orderIds)
         {
-            wmSalesOrderMapper.lockOrder(orderId);
             WmSalesOrder order = wmSalesOrderMapper.selectWmSalesOrderByOrderId(orderId);
             if (order == null)
             {
@@ -208,7 +203,6 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
     @Transactional(rollbackFor = Exception.class)
     public int confirmOrder(Long orderId, String operator)
     {
-        wmSalesOrderMapper.lockOrder(orderId);
         WmSalesOrder order = wmSalesOrderMapper.selectWmSalesOrderByOrderId(orderId);
         if (order == null)
         {
@@ -236,8 +230,9 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
         update.setUpdateBy(operator);
         update.setUpdateTime(DateUtils.getNowDate());
         int rows = wmSalesOrderMapper.updateWmSalesOrder(update);
-        // 先建生产和发货草稿，出货检验等待实际成品批次。
+        // 管理员确认订单即预建全链单据：工单、OQC、发货通知统一走链号（dd...0004 -> gd/zj/ft...0004）
         generateWorkorders(orderId, operator);
+        generateOqc(orderId, operator);
         generateNotice(orderId, operator);
         createSalesDraft(orderId, operator);
         return rows;
@@ -377,7 +372,6 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
             line.setUnitName(source.getUnitName());
             line.setQuantitySales(remaining);
             line.setOqcCheck("Y");
-            line.setAttr3(source.getLineId());
             line.setRemark("订单行 " + source.getLineId());
             line.setCreateBy(operator);
             wmSalesNoticeLineService.insertWmSalesNoticeLine(line);
@@ -401,29 +395,70 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
     public Map<String, Object> generateOqc(Long orderId, String operator)
     {
         WmSalesOrder order = requireConfirmedOrder(orderId);
-        if (order.getNoticeId() == null) {
-            throw new ServiceException("请先生成发货通知及销售出库单");
-        }
-        WmProductSales query = new WmProductSales();
-        query.setNoticeId(order.getNoticeId());
-        List<String> codes = new ArrayList<>();
-        for (WmProductSales sales : productSalesService.selectWmProductSalesList(query)) {
-            if (!UserConstants.PRODUCT_SALES_STATUS_UNCHECK.equals(sales.getStatus())) {
+        List<WmSalesOrderLine> lines = loadLines(orderId);
+        List<String> createdCodes = new ArrayList<>();
+        List<String> existedCodes = new ArrayList<>();
+        for (WmSalesOrderLine line : lines)
+        {
+            if (UserConstants.ORDER_STATUS_CANCELED.equals(line.getStatus()))
+            {
                 continue;
             }
-            WmProductSalesLine lineQuery = new WmProductSalesLine();
-            lineQuery.setSalesId(sales.getSalesId());
-            List<WmProductSalesLine> lines = productSalesLineService.selectWmProductSalesLineList(lineQuery);
-            for (QcOqc inspection : salesQualityLinkageService.createDrafts(sales, lines, operator)) {
-                codes.add(inspection.getOqcCode());
+            if (StringUtils.isNotEmpty(line.getOqcCode()))
+            {
+                existedCodes.add(line.getOqcCode());
+                continue;
             }
-        }
-        if (codes.isEmpty()) {
-            throw new ServiceException("请在销售出库页完成拣货并提交出货检验");
+            QcTemplateProduct param = new QcTemplateProduct();
+            param.setItemId(line.getItemId());
+            List<QcTemplateProduct> templates = qcTemplateProductService.selectQcTemplateProductList(param);
+            if (templates == null || templates.isEmpty())
+            {
+                throw new ServiceException("产品[" + line.getItemCode() + " " + line.getItemName() + "]未配置检测模板，无法生成质检单");
+            }
+
+            QcOqc oqc = new QcOqc();
+            // 链号：订单 dd...0004 -> 首行 zj...0004，多行依次 zj...0004-01/-02
+            oqc.setOqcCode(codeSequenceService.generateChainCode(
+                    UserConstants.CODE_RULE_OQC, order.getOrderCode()));
+            oqc.setOqcName(truncate(order.getOrderName() + "-" + line.getItemName() + "出货检验", 490));
+            oqc.setTemplateId(templates.get(0).getTemplateId());
+            oqc.setSourceDocId(orderId);
+            oqc.setSourceDocType(SOURCE_DOC_TYPE_SALES_ORDER);
+            oqc.setSourceDocCode(order.getOrderCode());
+            oqc.setSourceLineId(line.getLineId());
+            oqc.setClientId(order.getClientId());
+            oqc.setClientCode(order.getClientCode());
+            oqc.setClientName(order.getClientName());
+            oqc.setItemId(line.getItemId());
+            oqc.setItemCode(line.getItemCode());
+            oqc.setItemName(line.getItemName());
+            oqc.setSpecification(line.getSpecification());
+            oqc.setUnitOfMeasure(line.getUnitOfMeasure());
+            oqc.setQuantityOut(nvl(line.getQuantity()));
+            oqc.setQuantityCheck(nvl(line.getQuantity()));
+            oqc.setQuantityUnqualified(BigDecimal.ZERO);
+            oqc.setQuantityQualified(BigDecimal.ZERO);
+            oqc.setOutDate(order.getDeliveryDate() != null ? order.getDeliveryDate() : DateUtils.getNowDate());
+            oqc.setStatus(UserConstants.ORDER_STATUS_PREPARE);
+            oqc.setRemark("客户订单 " + order.getOrderCode() + " 自动生成");
+            oqc.setCreateBy(operator);
+            qcOqcService.insertQcOqc(oqc);
+
+            WmSalesOrderLine updateLine = new WmSalesOrderLine();
+            updateLine.setLineId(line.getLineId());
+            updateLine.setOqcId(oqc.getOqcId());
+            updateLine.setOqcCode(oqc.getOqcCode());
+            updateLine.setUpdateBy(operator);
+            updateLine.setUpdateTime(DateUtils.getNowDate());
+            wmSalesOrderLineMapper.updateWmSalesOrderLine(updateLine);
+            createdCodes.add(oqc.getOqcCode());
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderCode", order.getOrderCode());
-        data.put("oqcCodes", codes);
+        data.put("createdCodes", createdCodes);
+        data.put("existedCodes", existedCodes);
+        data.put("createdCount", createdCodes.size());
         return data;
     }
 
@@ -433,7 +468,6 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
 
     private WmSalesOrder requireConfirmedOrder(Long orderId)
     {
-        wmSalesOrderMapper.lockOrder(orderId);
         WmSalesOrder order = wmSalesOrderMapper.selectWmSalesOrderByOrderId(orderId);
         if (order == null)
         {

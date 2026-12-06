@@ -1,15 +1,6 @@
 <template>
   <div class="app-container">
-    <h1 class="mes-page-heading">发货通知单</h1>
-    <query-bar
-      v-show="showSearch"
-      ref="queryForm"
-      :model="queryParams"
-      size="small"
-      label-width="100px"
-      @search="handleQuery"
-      @reset="resetQuery"
-    >
+    <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="100px">
       <el-form-item label="通知单编号" prop="noticeCode">
         <el-input
           v-model="queryParams.noticeCode"
@@ -18,10 +9,10 @@
           @keyup.enter.native="handleQuery"
         />
       </el-form-item>
-      <el-form-item label="客户名称" prop="clientName">
+      <el-form-item label="通知单名称" prop="noticeName">
         <el-input
-          v-model="queryParams.clientName"
-          placeholder="请输入客户名称"
+          v-model="queryParams.noticeName"
+          placeholder="请输入通知单名称"
           clearable
           @keyup.enter.native="handleQuery"
         />
@@ -34,33 +25,35 @@
           @keyup.enter.native="handleQuery"
         />
       </el-form-item>
-      <template #more>
-        <el-form-item label="通知单名称" prop="noticeName">
-          <el-input
-            v-model="queryParams.noticeName"
-            placeholder="请输入通知单名称"
-            clearable
-            @keyup.enter.native="handleQuery"
-          />
-        </el-form-item>
-        <el-form-item label="客户编码" prop="clientCode">
-          <el-input
-            v-model="queryParams.clientCode"
-            placeholder="请输入客户编码"
-            clearable
-            @keyup.enter.native="handleQuery"
-          />
-        </el-form-item>
-        <el-form-item label="客户简称" prop="clientNick">
-          <el-input
-            v-model="queryParams.clientNick"
-            placeholder="请输入客户简称"
-            clearable
-            @keyup.enter.native="handleQuery"
-          />
-        </el-form-item>
-      </template>
-    </query-bar>
+      <el-form-item label="客户编码" prop="clientCode">
+        <el-input
+          v-model="queryParams.clientCode"
+          placeholder="请输入客户编码"
+          clearable
+          @keyup.enter.native="handleQuery"
+        />
+      </el-form-item>
+      <el-form-item label="客户名称" prop="clientName">
+        <el-input
+          v-model="queryParams.clientName"
+          placeholder="请输入客户名称"
+          clearable
+          @keyup.enter.native="handleQuery"
+        />
+      </el-form-item>
+      <el-form-item label="客户简称" prop="clientNick">
+        <el-input
+          v-model="queryParams.clientNick"
+          placeholder="请输入客户简称"
+          clearable
+          @keyup.enter.native="handleQuery"
+        />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
+        <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
@@ -85,7 +78,7 @@
         >修改</el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button class="mes-action--destructive"
+        <el-button
           type="danger"
           plain
           icon="el-icon-delete"
@@ -96,7 +89,7 @@
         >删除</el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button class="mes-action--export"
+        <el-button
           type="warning"
           plain
           icon="el-icon-download"
@@ -145,7 +138,7 @@
             @click="handleUpdate(scope.row)"
             v-hasPermi="['mes:wm:salesnotice:edit']"
           >修改</el-button>
-          <el-button class="mes-action--destructive"
+          <el-button
             size="mini"
             type="text"
             icon="el-icon-delete"
@@ -171,16 +164,7 @@
         <el-row>
           <el-col :span="8">
             <el-form-item label="通知单编号" prop="noticeCode">
-              <el-input v-model="form.noticeCode" placeholder="请输入退货单编号" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="4">
-            <el-form-item  label-width="80">
-              <el-switch v-model="autoGenFlag"
-                  active-color="#13ce66"
-                  active-text="自动生成"
-                  @change="handleAutoGenChange(autoGenFlag)" v-if="optType != 'view' && form.status =='PREPARE'">
-              </el-switch>
+              <el-input v-model="form.noticeCode" disabled placeholder="保存后由系统自动生成" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -248,7 +232,7 @@
       </el-form>
       <el-divider v-if="form.noticeId !=null" content-position="center">物料信息</el-divider>
       <el-card shadow="always" v-if="form.noticeId !=null" class="box-card">
-        <NoticeLine :noticeId="form.noticeId" :optType="optType"></NoticeLine>
+        <NoticeLine :noticeId="form.noticeId" :optType="optType" :soCode="form.soCode"></NoticeLine>
       </el-card>
       <div slot="footer" class="dialog-footer">
         <el-button type="primary" @click="saveForm" v-if="form.status =='PREPARE' && optType !='view' ">保 存</el-button>
@@ -261,17 +245,15 @@
 
 <script>
 import { listSalesnotice, getSalesnotice, delSalesnotice, addSalesnotice, updateSalesnotice } from "@/api/mes/wm/salesnotice";
+import { nextBizCode } from "@/api/mes/code";
 import ClientSelect from "@/components/clientSelect/single.vue";
 import NoticeLine from './line.vue'
-import { previewMesCode } from '@/api/mes/code'
 export default {
   name: "Salesnotice",
   dicts: ['mes_sales_notice_status'],
   components: {  NoticeLine, ClientSelect },
   data() {
     return {
-      //自动生成编码
-      autoGenFlag:false,
       optType: undefined,
       // 遮罩层
       loading: true,
@@ -331,7 +313,6 @@ export default {
     reset() {
       this.form = {
       noticeId: null,        noticeCode: null,        noticeName: null,        soCode: null,        clientId: null,        clientCode: null,        clientName: null,        clientNick: null,        salesDate: null,        recipient: null,        tel: null,        address: null,        status: "PREPARE",        remark: null,        attr1: null,        attr2: null,        attr3: null,        attr4: null,        createBy: null,        createTime: null,        updateBy: null,        updateTime: null      };
-      this.autoGenFlag = false;
       this.resetForm("form");
     },
     /** 搜索按钮操作 */
@@ -364,6 +345,9 @@ export default {
     /** 新增按钮操作 */
     handleAdd() {
       this.reset();
+      nextBizCode('FHTZ').then(res => {
+        this.form.noticeCode = (res && res.data) || '';
+      });
       this.open = true;
       this.title = "添加发货通知单";
       this.optType = "add";
@@ -443,16 +427,6 @@ export default {
         this.form.clientNick = obj.clientNick;
       }
     },
-    //自动生成编码
-    handleAutoGenChange(autoGenFlag){
-      if(autoGenFlag){
-        previewMesCode('FHTZ').then(response =>{
-          this.form.noticeCode = response.data;
-        });
-      }else{
-        this.form.noticeCode = null;
-      }
-    }
   }
 };
 </script>

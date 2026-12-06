@@ -23,7 +23,7 @@
         >修改</el-button>
       </el-col>
       <el-col :span="1.5">
-        <el-button class="mes-action--destructive"
+        <el-button
           type="danger"
           plain
           icon="el-icon-delete"
@@ -65,7 +65,7 @@
             @click="handleUpdate(scope.row)"
             v-hasPermi="['mes:wm:productsales:edit']"
           >修改</el-button>
-          <el-button class="mes-action--destructive"
+          <el-button
             size="mini"
             type="text"
             icon="el-icon-delete"
