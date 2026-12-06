@@ -269,7 +269,7 @@ public class ProTaskController extends BaseController
 
 
         //自动生成任务编号和名称
-        proTask.setTaskCode(codeSequenceService.generateTaskCode(proTask.getWorkorderCode(), 1));
+        proTask.setTaskCode(codeSequenceService.ensureCode(UserConstants.CODE_RULE_TASK, proTask.getTaskCode()));
         proTask.setTaskName(new StringBuilder().append(proTask.getItemName()).append("【").append(proTask.getQuantity().toString()).append("】").append(proTask.getUnitOfMeasure()).toString());
 
 

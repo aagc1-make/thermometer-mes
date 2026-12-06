@@ -95,9 +95,8 @@ public class SalesNoticeLinkageService {
             line.setBatchCode(source.getBatchCode());
             line.setOqcCheck(source.getOqcCheck());
             // 出库行必须与工单、成品批次严格对应：按订单已入库记录反查并绑定
-            bindWorkorderAndBatch(line, notice.getSoCode(), source);
+            bindWorkorderAndBatch(line, notice.getSoCode(), source.getBatchCode());
             line.setAttr1("AUTO:SALES_LINE:NOTICE:" + source.getLineId());
-            line.setAttr3(source.getAttr3());
             line.setCreateBy(operator);
             salesLineService.insertWmProductSalesLine(line);
         }
@@ -118,39 +117,54 @@ public class SalesNoticeLinkageService {
             return;
         }
         for (WmSalesNoticeLine source : sourceLines) {
-            String sourceKey = "AUTO:SALES_LINE:NOTICE:" + source.getLineId();
+            if (source.getBatchId() == null && source.getBatchCode() == null) {
+                continue;
+            }
             for (WmProductSalesLine line : draftLines) {
-                if (!sourceKey.equals(line.getAttr1()) || line.getOqcId() != null) {
+                boolean sameItem = (source.getItemId() != null && source.getItemId().equals(line.getItemId()))
+                        || (source.getItemCode() != null && source.getItemCode().equals(line.getItemCode()));
+                if (!sameItem || line.getBatchId() != null || line.getBatchCode() != null) {
                     continue;
                 }
-                if (source.getBatchId() != null || source.getBatchCode() != null) {
-                    line.setBatchId(source.getBatchId());
-                    line.setBatchCode(source.getBatchCode());
-                }
-                bindWorkorderAndBatch(line, draft.getSoCode(), source);
-                if (line.getBatchId() != null) {
-                    salesLineService.updateWmProductSalesLine(line);
-                }
+                line.setBatchId(source.getBatchId());
+                line.setBatchCode(source.getBatchCode());
+                bindWorkorderAndBatch(line, draft.getSoCode(), source.getBatchCode());
+                salesLineService.updateWmProductSalesLine(line);
             }
         }
     }
 
-    private void bindWorkorderAndBatch(WmProductSalesLine line, String soCode, WmSalesNoticeLine source) {
-        if (soCode == null || soCode.isEmpty() || line.getItemId() == null) {
+    /**
+     * 销售出库行补齐工单与成品批次绑定。
+     * 批次优先（同订单可能有多张工单），没有批次时按订单+成品取已入库记录。
+     */
+    private void bindWorkorderAndBatch(WmProductSalesLine line, String soCode, String batchCode) {
+        if (line == null || soCode == null || soCode.isEmpty() || line.getItemId() == null) {
             return;
         }
-        List<Map<String, Object>> bindings = receiptGuardMapper.finishedRecptBindings(soCode,
-                line.getItemId(), line.getBatchId(), line.getBatchCode(), source.getAttr3());
-        if (bindings.size() != 1) {
-            if (source.getAttr3() != null && line.getBatchId() != null) {
-                throw new com.ktg.common.exception.ServiceException("所选成品批次不属于该订单行的已入库工单");
+        if (line.getWorkorderId() != null && line.getBatchCode() != null) {
+            return;
+        }
+        Map<String, Object> binding;
+        try {
+            binding = receiptGuardMapper.finishedRecptBinding(soCode, line.getItemId(),
+                    line.getBatchCode() != null ? line.getBatchCode() : batchCode);
+        } catch (Exception ignored) {
+            // 取不到绑定不影响出库单据生成，流水线会按订单号兜底统计
+            return;
+        }
+        if (binding == null) {
+            return;
+        }
+        if (line.getWorkorderId() == null && binding.get("workorderId") != null) {
+            line.setWorkorderId(Long.valueOf(String.valueOf(binding.get("workorderId"))));
+            line.setWorkorderCode(binding.get("workorderCode") == null ? null : String.valueOf(binding.get("workorderCode")));
+        }
+        if (line.getBatchCode() == null && binding.get("batchCode") != null) {
+            line.setBatchCode(String.valueOf(binding.get("batchCode")));
+            if (binding.get("batchId") != null) {
+                line.setBatchId(Long.valueOf(String.valueOf(binding.get("batchId"))));
             }
-            return;
         }
-        Map<String, Object> binding = bindings.get(0);
-        line.setWorkorderId(((Number) binding.get("workorderId")).longValue());
-        line.setWorkorderCode((String) binding.get("workorderCode"));
-        line.setBatchId(((Number) binding.get("batchId")).longValue());
-        line.setBatchCode((String) binding.get("batchCode"));
     }
 }

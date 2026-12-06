@@ -18,7 +18,6 @@ import com.ktg.mes.pro.service.IProRouteService;
 import com.ktg.mes.pro.service.IProTaskService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import com.ktg.system.service.CodeSequenceService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -61,9 +60,6 @@ public class ProAutoSchedulingServiceImpl implements IProAutoSchedulingService
 
     @Autowired
     private IProTaskService proTaskService;
-
-    @Autowired
-    private CodeSequenceService codeSequenceService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -112,8 +108,7 @@ public class ProAutoSchedulingServiceImpl implements IProAutoSchedulingService
         {
             for (ProTask task : existingTasks)
             {
-                if (task.getProcessId() != null
-                        && !UserConstants.ORDER_STATUS_CANCELED.equals(task.getStatus()))
+                if (task.getProcessId() != null)
                 {
                     scheduledProcessIds.add(task.getProcessId());
                 }
@@ -211,7 +206,7 @@ public class ProAutoSchedulingServiceImpl implements IProAutoSchedulingService
     {
         int sequence = routeProcess.getOrderNum() == null ? index : routeProcess.getOrderNum();
         ProTask task = new ProTask();
-        task.setTaskCode(codeSequenceService.generateTaskCode(workorder.getWorkorderCode(), sequence));
+        task.setTaskCode(workorder.getWorkorderCode() + "-" + String.format("%02d", sequence));
         task.setTaskName(workorder.getProductName() + "【" + formatQuantity(workorder.getQuantity()) + "】"
                 + (workorder.getUnitOfMeasure() == null ? "" : workorder.getUnitOfMeasure()));
         task.setWorkorderId(workorder.getWorkorderId());

@@ -292,7 +292,18 @@ export default {
     };
   },
   created() {
+    // 从流水线/订单进入时按订单号筛选，发货通知与订单、出库单共用同一订单号
+    const query = (this.$route && this.$route.query) || {};
+    const soCode = query.pipelineSoCode || query.soCode;
+    if (soCode) this.queryParams.soCode = soCode;
     this.getList();
+  },
+  watch: {
+    '$route.query.pipelineSoCode'(value) {
+      this.queryParams.soCode = value || null;
+      this.queryParams.pageNum = 1;
+      this.getList();
+    }
   },
   methods: {
     /** 查询发货通知单列表 */

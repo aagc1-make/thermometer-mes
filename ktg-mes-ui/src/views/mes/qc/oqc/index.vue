@@ -421,6 +421,7 @@ export default {
         pageSize: 10,
         oqcCode: null,
         oqcName: null,
+        sourceDocCode: null,
         templateId: null,
         clientId: null,
         clientCode: null,
@@ -481,7 +482,17 @@ export default {
     };
   },
   created() {
+    // 流水线/订单进入时按订单号筛选，出货检验单与订单共用同一单号
+    const query = (this.$route && this.$route.query) || {};
+    if (query.sourceDocCode) this.queryParams.sourceDocCode = query.sourceDocCode;
     this.getList();
+  },
+  watch: {
+    '$route.query.sourceDocCode'(value) {
+      this.queryParams.sourceDocCode = value || null;
+      this.queryParams.pageNum = 1;
+      this.getList();
+    }
   },
   methods: {
     /** 查询出货检验单列表 */

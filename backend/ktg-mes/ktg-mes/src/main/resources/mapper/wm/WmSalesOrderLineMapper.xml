@@ -160,15 +160,4 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             #{lineId}
         </foreach>
     </delete>
-    <update id="refreshShippedForNotice">
-        update wm_sales_order_line ol join wm_sales_order o on o.order_id=ol.order_id
-        set ol.quantity_shipped=coalesce((
-            select sum(sl.quantity_sales)
-            from wm_product_sales_line sl join wm_product_sales h on h.sales_id=sl.sales_id
-            join wm_sales_notice_line n on n.notice_id=h.notice_id
-              and sl.attr1=concat('AUTO:SALES_LINE:NOTICE:',n.line_id) and n.attr3=ol.line_id
-            where h.status='FINISHED' and h.notice_id=#{noticeId} and sl.workorder_id=ol.workorder_id
-        ),0)
-        where o.notice_id=#{noticeId}
-    </update>
 </mapper>

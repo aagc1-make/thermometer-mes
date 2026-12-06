@@ -1,9 +1,9 @@
 // 工单主线的只读状态口径；首页与核查脚本共用，采购/销售不冒充工单进度。
 export const PIPELINE_STEPS = [
-  { key: 'order', name: '客户订单', short: '客户订单', route: '/mes/wm/salesorder', hint: '客户下单并确认，后续工单/质检/发货单按订单号关联' },
+  { key: 'order', name: '客户订单', short: '客户订单', route: '/order/salesorder', hint: '客户下单并确认，后续工单/质检/发货单按订单号关联' },
   { key: 'confirm', name: '工单确认', short: '工单确认', route: '/mes/pro/workorder', hint: '保存工单后确认下达' },
   { key: 'schedule', name: '生产排产', short: '生产排产', route: '/mes/pro/proschedule', hint: '按工艺路线安排各工序任务' },
-  { key: 'ready', name: '备料检查', short: '备料检查', route: '/mes/wm/wmstock', hint: '核对外购料库存与本工单已领数量' },
+  { key: 'ready', name: '备料检查', short: '备料检查', route: '/mes/pro/workorder', hint: '核对外购料库存与本工单已领数量' },
   { key: 'issue', name: '生产领料', short: '生产领料', route: '/mes/wm/issue', hint: '排产自动生成草稿，拣货后执行领出' },
   { key: 'feedback', name: '生产报工', short: '生产报工', route: '/mes/pro/feedback', hint: '按工序、按实际数量报工并审核' },
   { key: 'ipqc', name: '过程检验', short: '过程检验', route: '/mes/qc/ipqc', hint: '需检工序报工后检验放行，再继续生产' },
@@ -163,6 +163,23 @@ export function buildWorkorderPipeline(wo, data = {}) {
           ? `已按工单成品发货 ${shipped}/${saleTarget}，工单从确认到销售发货全流程闭环`
           : `已发货 ${shipped}/${saleTarget}，待发运 ${Math.max(opened - shipped, 0)}；在「仓储 → 销售出库」新增出库单，用「工单成品」选择本工单已入库的批次与数量，执行出库后计入完成`))
   }
+  // 单据链路：整条业务链以订单号为核心，工单、出货检验、发货通知、领料、入库、销售出库都回写同一订单号/工单号。
+  const chainQuery = { pipelineWorkorderId: String(wo.workorderId), pipelineWorkorderCode: wo.workorderCode }
+  if (wo.sourceDocCode) chainQuery.pipelineSoCode = wo.sourceDocCode
+  const woQuery = { ...chainQuery, openWorkorderId: String(wo.workorderId) }
+  const oqcRows = (data.oqcList || []).filter(row => active(row))
+  const noticeRows = (data.notices || []).filter(row => active(row))
+  const statusTexts = (rows, map) => Array.from(new Set(rows.map(row => map[row.status] || row.status).filter(Boolean))).join('、')
+  const docChain = [
+    { key: 'order', label: '客户订单', code: wo.sourceDocCode || '', status: '', route: '/order/salesorder', query: wo.sourceDocCode ? { orderCode: wo.sourceDocCode } : {}, hint: '订单号是整条业务链的核心，下游单据全部回写该单号' },
+    { key: 'workorder', label: '生产工单', code: wo.workorderCode || '', status: states.confirm ? '已确认' : '待确认', route: '/mes/pro/workorder', query: woQuery, hint: '工单按订单号生成，并回写订单行' },
+    { key: 'oqc', label: '出货检验', code: codes(oqcRows, 'oqcCode'), status: statusTexts(oqcRows, { PREPARE: '待检验', APPROVING: '检验中', APPROVED: '已审批', FINISHED: '已检验' }), route: '/mes/qc/oqc', query: wo.sourceDocCode ? { sourceDocCode: wo.sourceDocCode } : {}, hint: '出货检验单按订单号+订单行生成' },
+    { key: 'notice', label: '发货通知', code: codes(noticeRows, 'noticeCode'), status: statusTexts(noticeRows, { PREPARE: '待确认', CONFIRMED: '已确认', FINISHED: '已完成' }), route: '/mes/wm/salesnotice', query: wo.sourceDocCode ? { pipelineSoCode: wo.sourceDocCode, soCode: wo.sourceDocCode } : {}, hint: '发货通知按订单号关联' },
+    { key: 'issue', label: '生产领料', code: codes(issues, 'issueCode'), status: statusTexts(issues, { PREPARE: '草稿', APPROVING: '待拣货', APPROVED: '待领出', FINISHED: '已领出' }), route: '/mes/wm/issue', query: chainQuery, hint: '领料单按工单号关联' },
+    { key: 'ipqc', label: '过程检验', code: codes(checks, 'ipqcCode'), status: statusTexts(checks, { PREPARE: '待检验', APPROVING: '检验中', APPROVED: '已审批', FINISHED: '已检验' }), route: '/mes/qc/ipqc', query: chainQuery, hint: '过程检验单按工单号+报工号关联' },
+    { key: 'fgIn', label: '产品入库', code: codes(receipts, 'recptCode'), status: statusTexts(receipts, { PREPARE: '草稿', APPROVING: '待上架', APPROVED: '待入库', FINISHED: '已入库' }), route: '/mes/wm/productrecpt', query: chainQuery, hint: '产品入库单按工单号关联' },
+    { key: 'sale', label: '销售出库', code: codes(Array.from(saleDocs.values()), 'code'), status: statusTexts(Array.from(saleDocs.values()), { PREPARE: '草稿', UNSTOCK: '待拣货', UNCHECK: '待检验', UNSHIPPING: '待运单', UNEXECUTE: '待出库', FINISHED: '已出库' }), route: '/mes/wm/productsales', query: chainQuery, hint: '销售出库单按订单号关联' }
+  ]
   // 前序环节的动态指引：与入库/销售一致，给出当前单号与具体动作，而不是笼统的“去办理”。
   const orderNext = states.order
     ? { action: '查看订单 ' + wo.sourceDocCode, guide: `客户订单 ${wo.sourceDocCode} 已确认，工单、质检单、发货通知均按该订单号关联` }
@@ -293,7 +310,28 @@ export function buildWorkorderPipeline(wo, data = {}) {
         guide = firstNext[def.key].guide
       }
     }
+    // 每个环节都带单号上下文跳转：订单带订单号，生产/仓储环节带工单号，销售出库带订单号。
+    const linkQuery = { ...chainQuery }
+    if (def.key === 'ipqc' && autoInspect) {
+      linkQuery.autoInspect = '1'
+      linkQuery.inspectToken = String(Date.now())
+      if (waiting.length) linkQuery.feedbackCode = waiting[0].feedbackCode || ''
+    }
+    let link
+    if (def.key === 'order') {
+      link = { path: '/order/salesorder', query: wo.sourceDocCode ? { orderCode: wo.sourceDocCode } : {} }
+    } else if (def.key === 'confirm' || def.key === 'finish') {
+      link = { path: '/mes/pro/workorder', query: woQuery }
+    } else if (def.key === 'ready') {
+      // 备料检查回到工单的「物料需求」页签，按工单号核对 BOM、需求与库存缺口
+      link = { path: '/mes/pro/workorder', query: { ...woQuery, openWorkorderTab: 'item' } }
+    } else if (def.key === 'sale') {
+      link = { path: '/mes/wm/productsales', query: linkQuery }
+    } else {
+      link = { path: def.route, query: linkQuery }
+    }
     return { ...def, autoInspect, feedbackCode: autoInspect ? (waiting[0].feedbackCode || '') : '',
+      link, docChain,
       route: def.key === 'ready' && !validBom ? '/mes/pro/workorder' : def.route,
       state, stateText: state === 'skipped' && def.key === 'order'
         ? '无客户订单'
@@ -331,7 +369,17 @@ export async function loadWorkorderPipeline(request, wo) {
         .then(lines => lines.map(line => ({ ...line, soCode: doc.soCode || wo.sourceDocCode, salesStatus: line.salesStatus || doc.status })))))
     return [].concat(...pages)
   }
-  const [bom, tasks, issues, feedbacks, ipqcs, fgRecpts, produces, salesLines, route] = await Promise.all([
+  // 出货检验与发货通知按订单号唯一关联，用来在流水线上直接展示同一条业务链的单号；
+  // 这两个单据只做链路展示，缺权限时不应让整个流水线报错。
+  const loadOrderDocs = async () => {
+    if (!wo.sourceDocCode) return { notices: [], oqcList: [] }
+    const [notices, oqcList] = await Promise.all([
+      fetchPipelineRows(request, '/mes/wm/salesnotice/list', { soCode: wo.sourceDocCode }).catch(() => []),
+      fetchPipelineRows(request, '/mes/qc/oqc/list', { sourceDocCode: wo.sourceDocCode }).catch(() => [])
+    ])
+    return { notices, oqcList }
+  }
+  const [bom, tasks, issues, feedbacks, ipqcs, fgRecpts, produces, salesLines, route, orderDocs] = await Promise.all([
     ownRows('/mes/pro/workorderbom/list'), ownRows('/mes/pro/protask/list'),
     ownRows('/mes/wm/issueheader/list'), ownRows('/mes/pro/feedback/list'),
     ownRows('/mes/qc/ipqc/list'), ownRows('/mes/wm/productrecpt/list'), ownRows('/mes/wm/productproduce/list'),
@@ -340,7 +388,8 @@ export async function loadWorkorderPipeline(request, wo) {
     request({ url: '/mes/pro/routeprocess/listProductProcess/' + wo.productId, method: 'get' }).catch(error => {
       if (String(error && error.message || error).includes('未配置工艺路线')) return { data: [] }
       throw error
-    })
+    }),
+    loadOrderDocs()
   ])
   if (!route || !Array.isArray(route.data)) throw new Error('工艺路线数据读取失败')
   const purchased = bom.filter(row => row.itemOrProduct !== 'PRODUCT' && qty(row.quantity) > 0)
@@ -352,5 +401,6 @@ export async function loadWorkorderPipeline(request, wo) {
     Promise.all(produces.filter(p => p.status === 'FINISHED').map(p => fetchPipelineRows(request, '/mes/wm/productproduceline/list', { recordId: p.recordId, itemId: wo.productId })))
   ])
   return { bom, tasks, issues, feedbacks, ipqcs, fgRecpts, produces, salesLines, processes: route.data,
+    notices: orderDocs.notices, oqcList: orderDocs.oqcList,
     stocks: [].concat(...stockPages), issueLines: [].concat(...issuePages), fgLines: [].concat(...fgPages), produceLines: [].concat(...producePages) }
 }

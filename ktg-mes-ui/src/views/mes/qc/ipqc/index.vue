@@ -550,8 +550,19 @@ export default {
   },
   created() {
     this.getList();
+    this.openPipelineInspection();
+  },
+  watch: {
+    // 流水线同一环节重复点击时重新打开，保证每次都能直接办当前待检报工
+    '$route.query.inspectToken'() { this.openPipelineInspection(); }
   },
   methods: {
+    /** 从流水线「过程检验」进入时，直接按待检报工打开检验单 */
+    openPipelineInspection() {
+      const query = (this.$route && this.$route.query) || {};
+      if (query.autoInspect !== '1') return;
+      this.handleAdd();
+    },
     /** 查询过程检验单列表 */
     getList() {
       this.loading = true;
@@ -831,7 +842,9 @@ export default {
           feedbacks = (response && response.rows) || [];
         }
         if(sequence !== this._inspectionRequestSequence) return;
-        const feedback = pickInspectionFeedback(feedbacks);
+        // 流水线会带上具体待检报工号，优先打开该报工，避免同工单多批待检时开错单
+        const preferredCode = (this.$route && this.$route.query || {}).feedbackCode;
+        const feedback = (preferredCode && feedbacks.find(f => f.feedbackCode === preferredCode)) || pickInspectionFeedback(feedbacks);
         const targetId = workorderId || (feedback && feedback.workorderId) || null;
         if(!targetId){
           this.inspectionTip = { type: "warning", text: "当前没有待检报工：先在生产报工执行报工，或在工单下拉里选工单后手工填写。" };

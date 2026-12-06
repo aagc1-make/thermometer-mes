@@ -26,7 +26,7 @@ public class MesCodeController extends BaseController
     private static final Set<String> ALLOWED_RULES = new HashSet<>(Arrays.asList(
             "DHTZ", "LL", "TL", "CTH", "WXLL", "WXRK", "CPRK", "XSCK", "XSTH",
             "FHTZ", "YKD", "PD", "PDJH", "BG", "ZJ", "IQC", "IPQC", "OQC", "RQC",
-            "JYYP", "RW", "LZK", "SCK", "WXD", "ZCL", "ZCR", "BZ", "GD", "XSDD"));
+            "JYYP", "RW", "LZK", "SCK", "WXD", "ZCL", "ZCR", "BZ", "GD"));
 
     @Autowired
     private CodeSequenceService codeSequenceService;
@@ -40,7 +40,9 @@ public class MesCodeController extends BaseController
             return AjaxResult.error("不支持的编码规则：" + ruleCode);
         }
         // 传参照单号时取链号（日期段与流水完全沿用订单/工单号），保证同一业务链单号严格对应
-        String code = codeSequenceService.previewCode(rule, referenceCode);
+        String code = referenceCode == null || referenceCode.trim().isEmpty()
+                ? codeSequenceService.generateCode(rule)
+                : codeSequenceService.generateChainCode(rule, referenceCode.trim());
         return AjaxResult.success("操作成功", code);
     }
 }

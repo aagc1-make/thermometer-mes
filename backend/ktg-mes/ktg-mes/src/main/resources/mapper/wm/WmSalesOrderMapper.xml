@@ -71,10 +71,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         where order_id = #{orderId}
     </select>
 
-    <select id="lockOrder" resultType="long">
-        select order_id from wm_sales_order where order_id = #{orderId} for update
-    </select>
-
     <select id="checkOrderCodeUnique" parameterType="WmSalesOrder" resultMap="WmSalesOrderResult">
         <include refid="selectWmSalesOrderVo"/>
         where order_code = #{orderCode} limit 1
@@ -174,13 +170,4 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             #{orderId}
         </foreach>
     </delete>
-    <update id="finishWhenShipped">
-        update wm_sales_order o set o.status='FINISHED'
-        where o.notice_id=#{noticeId} and o.status in ('CONFIRMED','PRODUCING')
-          and exists (select 1 from wm_sales_order_line l where l.order_id=o.order_id)
-          and not exists (
-              select 1 from wm_sales_order_line l where l.order_id=o.order_id
-                and l.status != 'CANCELED' and l.quantity_shipped &lt; l.quantity
-          )
-    </update>
 </mapper>

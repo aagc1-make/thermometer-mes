@@ -66,6 +66,37 @@
 
     <template v-else>
       <div class="wo-pl__flow-note">全链路从「订单」开始：客户下单并确认后，一键生成生产工单与出货检验单，再生成发货通知单；工单确认后先排产，排产生成领料草稿；需检工序报工后先完成 IPQC，再继续生产；工单完工后执行产品入库，最后按工单成品开销售出库单，发货即完成全生命周期。各环节单据按订单/工单链自动取号（前缀不同、日期与流水一致），全局唯一，可在单号上直接对应同一业务链。</div>
+
+      <div v-if="hasWorkorder && nextStep && !errorMsg" class="wo-pl__guide">
+        <span class="wo-pl__guide-step">第 {{ currentIndex }} 步 · {{ nextStep.name }}</span>
+        <span class="wo-pl__guide-text">{{ nextStep.guide || nextStep.hint }}</span>
+        <el-button size="mini" type="primary" @click="go(nextStep)">{{ nextStep.action || '去办理' }}</el-button>
+      </div>
+      <div v-else-if="hasWorkorder && !errorMsg" class="wo-pl__guide is-done">
+        <span class="wo-pl__guide-step">全流程已完成</span>
+        <span class="wo-pl__guide-text">订单、工单、质检、入库、出库单据均已闭环，点击下方单据链可逐张核对单号。</span>
+      </div>
+
+      <div v-if="docChain.length" class="wo-pl__chain">
+        <span class="wo-pl__chain-title">单据链路（以单号唯一关联）</span>
+        <div class="wo-pl__chain-items">
+          <template v-for="(d, i) in docChain">
+            <span v-if="i" :key="'a-' + d.key" class="wo-pl__chain-arrow">→</span>
+            <button
+              :key="'d-' + d.key"
+              type="button"
+              class="wo-pl__chain-item"
+              :class="{ 'is-missing': !d.code }"
+              :title="d.hint"
+              @click="goDoc(d)"
+            >
+              <span class="wo-pl__chain-label">{{ d.label }}</span>
+              <span class="wo-pl__chain-code">{{ d.code || '未生成' }}</span>
+              <span v-if="d.status" class="wo-pl__chain-status">{{ d.status }}</span>
+            </button>
+          </template>
+        </div>
+      </div>
       <div class="wo-pl__scroll">
         <div class="wo-pl__grid" v-loading="loading" :style="{ gridTemplateColumns: gridColumns }">
           <div class="wo-pl__cell wo-pl__cell--head wo-pl__cell--wo">
@@ -74,9 +105,10 @@
           <div
             v-for="(s, i) in steps"
             :key="'h-' + s.key"
-            class="wo-pl__cell wo-pl__cell--head"
+            class="wo-pl__cell wo-pl__cell--head is-step-head"
             :class="{ 'is-current-head': s.state === 'doing' }"
             :title="s.hint"
+            @click="go(s)"
           >
             <span class="wo-pl__step-no">{{ i + 1 }}</span>
             <span class="wo-pl__step-name">{{ s.short }}</span>
@@ -132,12 +164,12 @@
       </div>
       <div class="wo-pl__related">
         <span>补料与后续业务：</span>
-        <el-button type="text" size="mini" @click="$router.push('/mes/wm/salesorder')">客户订单</el-button>
-        <el-button type="text" size="mini" @click="$router.push('/mes/wm/salesnotice')">发货通知</el-button>
+        <el-button type="text" size="mini" @click="goDoc(docByKey('order'))">客户订单</el-button>
+        <el-button type="text" size="mini" @click="goDoc(docByKey('notice'))">发货通知</el-button>
         <el-button type="text" size="mini" @click="$router.push('/mes/wm/arrivalnotice')">到货通知</el-button>
         <el-button type="text" size="mini" @click="$router.push('/mes/qc/iqc')">来料检验</el-button>
         <el-button type="text" size="mini" @click="$router.push('/mes/wm/itemrecpt')">采购入库</el-button>
-        <el-button type="text" size="mini" @click="$router.push('/mes/wm/productsales')">销售出库</el-button>
+        <el-button type="text" size="mini" @click="goDoc(docByKey('sale'))">销售出库</el-button>
         <span>订单号贯穿工单、质检单、发货单；缺料时补料，成品入库后按「工单成品」开销售出库单，发货完成即工单闭环。</span>
       </div>
 
@@ -170,7 +202,7 @@
         </el-table-column>
         <el-table-column label="操作" width="110" align="center">
           <template slot-scope="s">
-            <el-button type="text" size="mini" :disabled="s.row.state === 'skipped'" @click="go(s.row)">{{ s.row.state === 'done' ? '查看' : '去操作' }}</el-button>
+            <el-button type="text" size="mini" @click="go(s.row)">{{ s.row.state === 'done' ? '查看' : (s.row.state === 'doing' ? '去办理' : '去查看') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -223,6 +255,10 @@ export default {
     overallPercent() { return this.steps.length ? Math.round(this.doneCount / this.steps.length * 100) : 0 },
     gridColumns() { return ['220px'].concat(this.stepDefs.map(() => 'minmax(112px, 1fr)')).join(' ') },
     materialStep() { return this.steps.find(s => s.key === 'ready') || null },
+    docChain() {
+      const first = this.steps[0]
+      return first && Array.isArray(first.docChain) ? first.docChain : []
+    },
     workorderTip() {
       const wo = this.woSafe
       if (!wo.workorderCode) return ''
@@ -360,28 +396,27 @@ export default {
       })
     },
     go(step) {
-      if (!step || !step.route) return
-      // 客户订单环节即使本工单没有订单来源也允许跳转，方便从流水线直接去下单
-      if (step.state === 'skipped' && step.key !== 'order') return
-      if (step.key === 'order') {
-        const query = this.woSafe.sourceDocCode ? { orderCode: this.woSafe.sourceDocCode } : {}
-        this.$router.push({ path: '/mes/wm/salesorder', query }).catch(() => {})
-        return
-      }
-      if (!this.workorder) return
+      if (!step) return
+      // 每个环节都带单号上下文跳转；不适用环节也允许进入对应页面查看或补办
+      const target = step.link || { path: step.route, query: this.linkQuery() }
+      if (!target.path) return
+      this.$router.push(target).catch(() => {})
+    },
+    linkQuery() {
+      if (!this.workorder) return {}
       const query = {
         pipelineWorkorderId: String(this.workorder.workorderId),
         pipelineWorkorderCode: this.workorder.workorderCode
       }
-      // 销售出库只认订单号，带上来源订单，避免跳到出库列表后查不到本单
       if (this.workorder.sourceDocCode) query.pipelineSoCode = this.workorder.sourceDocCode
-      // 待检报工：跳到过程检验时直接打开该报工对应的检验单
-      if (step.autoInspect) {
-        query.autoInspect = '1'
-        if (step.feedbackCode) query.feedbackCode = step.feedbackCode
-        query.inspectToken = String(Date.now())
-      }
-      this.$router.push({ path: step.route, query }).catch(() => {})
+      return query
+    },
+    goDoc(doc) {
+      if (!doc || !doc.route) return
+      this.$router.push({ path: doc.route, query: doc.query || {} }).catch(() => {})
+    },
+    docByKey(key) {
+      return this.docChain.find(d => d.key === key) || null
     },
     refreshQuiet() {
       if (this.loading || this.loadingWorkorders) return
@@ -627,6 +662,116 @@ export default {
     margin-bottom: 12px;
   }
 
+  &__guide {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: #2d3142;
+    background: rgba(94, 117, 255, 0.07);
+    border: 1px solid rgba(94, 117, 255, 0.18);
+    border-radius: 8px;
+
+    &-step {
+      flex: 0 0 auto;
+      font-weight: 600;
+      color: #3150d8;
+    }
+
+    &-text {
+      flex: 1 1 240px;
+      min-width: 0;
+      color: #5b6478;
+    }
+
+    &.is-done {
+      background: rgba(49, 148, 106, 0.08);
+      border-color: rgba(49, 148, 106, 0.2);
+
+      .wo-pl__guide-step {
+        color: #2f7d5c;
+      }
+    }
+  }
+
+  &__chain {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+
+    &-title {
+      flex: 0 0 auto;
+      font-size: 12px;
+      font-weight: 600;
+      color: #5b6478;
+    }
+
+    &-items {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    &-arrow {
+      color: #b6bdcc;
+      font-size: 12px;
+    }
+
+    &-item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      max-width: 280px;
+      padding: 4px 10px;
+      font-size: 12px;
+      color: #2d3142;
+      background: #fff;
+      border: 1px solid #dfe3ee;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: border-color 0.2s, box-shadow 0.2s;
+
+      &:hover {
+        border-color: #5e75ff;
+        box-shadow: 0 1px 4px rgba(94, 117, 255, 0.18);
+      }
+
+      &.is-missing {
+        color: #8a90a2;
+        background: #f7f8fb;
+        border-style: dashed;
+      }
+    }
+
+    &-label {
+      flex: 0 0 auto;
+      color: #7a8498;
+    }
+
+    &-code {
+      overflow: hidden;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &-status {
+      flex: 0 0 auto;
+      padding-left: 6px;
+      color: #986014;
+      border-left: 1px solid #e6e9f2;
+    }
+  }
+
   &__shortage {
     display: flex;
     align-items: baseline;
@@ -672,6 +817,14 @@ export default {
       &.is-current-head {
         color: #b45309;
         background: rgba(245, 158, 11, 0.12);
+      }
+
+      &.is-step-head {
+        cursor: pointer;
+
+        &:hover {
+          background: rgba(94, 117, 255, 0.08);
+        }
       }
     }
 

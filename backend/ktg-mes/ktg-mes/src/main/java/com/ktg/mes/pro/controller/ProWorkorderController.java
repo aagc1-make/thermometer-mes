@@ -19,7 +19,6 @@ import com.ktg.mes.linkage.ProductionNextStepLinkageService;
 import com.ktg.mes.linkage.ProductReceiptLinkageService;
 import com.ktg.mes.pro.controller.vo.SubWorkorderBatchRequest;
 import com.ktg.mes.wm.mapper.ReceiptGuardMapper;
-import com.ktg.mes.wm.mapper.PostingLockMapper;
 import com.ktg.system.service.CodeSequenceService;
 import com.ktg.mes.pro.domain.ProFeedback;
 import com.ktg.mes.pro.domain.ProTask;
@@ -96,18 +95,12 @@ public class ProWorkorderController extends BaseController
     @Autowired
     private ReceiptGuardMapper receiptGuardMapper;
 
-    @Autowired
-    private PostingLockMapper postingLockMapper;
-
     /**
      * 查询生产工单列表
      */
     @GetMapping("/list")
     public TableDataInfo list(ProWorkorder proWorkorder)
     {
-        if (!com.ktg.common.utils.SecurityUtils.isAdmin(getUserId())) {
-            proWorkorder.setShowDeleted(null);
-        }
         // 下拉远程搜索：带关键字时由 Mapper 直接检索并限制 50 条，不走分页；不带关键字保持原有分页列表
         if (StringUtils.isEmpty(proWorkorder.getKeyword())) {
             startPage();
@@ -299,32 +292,17 @@ public class ProWorkorderController extends BaseController
     @PutMapping
     public AjaxResult edit(@RequestBody ProWorkorder proWorkorder)
     {
-        postingLockMapper.workorder(proWorkorder.getWorkorderId());
-        ProWorkorder workorder = proWorkorderService.selectProWorkorderByWorkorderId(proWorkorder.getWorkorderId());
-        if (workorder == null) {
-            return AjaxResult.error("工单不存在");
+        if(UserConstants.NOT_UNIQUE.equals(proWorkorderService.checkWorkorderCodeUnique(proWorkorder))){
+            return AjaxResult.error("生产工单编号已存在！");
         }
-        proWorkorder.setWorkorderCode(workorder.getWorkorderCode());
-        proWorkorder.setSourceDocType(workorder.getSourceDocType());
-        proWorkorder.setSourceDocId(workorder.getSourceDocId());
-        proWorkorder.setSourceDocCode(workorder.getSourceDocCode());
-        if ("SALES_ORDER".equals(workorder.getSourceDocType())) {
-            if (proWorkorder.getProductId() != null && !proWorkorder.getProductId().equals(workorder.getProductId())) {
-                return AjaxResult.error("销售订单关联工单的产品须与订单行一致");
-            }
-            proWorkorder.setSourceCode(workorder.getSourceCode());
-        }
-        if (proWorkorder.getProductId() == null) {
-            proWorkorder.setProductId(workorder.getProductId());
-        }
-        if (proWorkorder.getQuantity() == null) {
-            proWorkorder.setQuantity(workorder.getQuantity());
-        }
+
+        //效验产品的批次属性是否有客户，有则客户必选
         MdItemBatchConfig batchConfig = mdItemBatchConfigService.getMdItemBatchConfigByItemId(proWorkorder.getProductId());
-        if (batchConfig != null && UserConstants.YES.equals(batchConfig.getClientFlag())
-                && proWorkorder.getClientId() == null && workorder.getClientId() == null) {
+        if(StringUtils.isNotNull(batchConfig) && UserConstants.YES.equals(batchConfig.getClientFlag()) && StringUtils.isNull(proWorkorder.getClientId())){
             return AjaxResult.error("当前生产工单的产品批次属性包含客户信息，客户必选！");
         }
+
+        ProWorkorder workorder = proWorkorderService.selectProWorkorderByWorkorderId(proWorkorder.getWorkorderId());
 
         int ret =proWorkorderService.updateProWorkorder(proWorkorder);
         //如果是产品和数量发生变化则需要重新生成BOM组成
@@ -375,20 +353,14 @@ public class ProWorkorderController extends BaseController
     @PreAuthorize("@ss.hasPermi('mes:pro:workorder:remove')")
     @Log(title = "生产工单", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{workorderIds}")
-    @Transactional
     public AjaxResult remove(@PathVariable Long[] workorderIds)
     {
-        for (Long id : workorderIds) {
-            postingLockMapper.workorder(id);
+        for (Long id:workorderIds
+             ) {
             ProWorkorder workorder = proWorkorderService.selectProWorkorderByWorkorderId(id);
-            if (workorder == null || !UserConstants.ORDER_STATUS_PREPARE.equals(workorder.getStatus())) {
+            if(!UserConstants.ORDER_STATUS_PREPARE.equals(workorder.getStatus())){
                 return AjaxResult.error("只能删除草稿状态单据！");
             }
-            if ("SALES_ORDER".equals(workorder.getSourceDocType())) {
-                return AjaxResult.error("此工单关联销售订单，不能单独删除");
-            }
-        }
-        for (Long id : workorderIds) {
             removeBomLine(id);
         }
         return toAjax(proWorkorderService.deleteProWorkorderByWorkorderIds(workorderIds));

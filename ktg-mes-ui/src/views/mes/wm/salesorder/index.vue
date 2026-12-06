@@ -287,6 +287,14 @@ export default {
       this.$nextTick(this.handleAdd)
     }
   },
+  watch: {
+    // 页面被缓存时，流水线切到另一张订单也要按新的订单号重新定位
+    '$route.query.orderCode'(value) {
+      this.queryParams.orderCode = value || null
+      this.queryParams.pageNum = 1
+      this.getList()
+    }
+  },
   methods: {
     getList() {
       this.loading = true

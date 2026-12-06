@@ -117,13 +117,4 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             #{workorderId}
         </foreach>
     </delete>
-    <update id="syncDefaultLine">
-        update pro_workorder_line l join pro_workorder w on w.workorder_id=l.workorder_id
-        set l.item_id=w.product_id, l.item_code=w.product_code, l.item_name=w.product_name,
-            l.item_spc=w.product_spc, l.unit_of_measure=w.unit_of_measure, l.unit_name=w.unit_name,
-            l.plan_quantity=coalesce(w.quantity,0), l.update_time=now(),
-            l.status=case w.status when 'FINISHED' then 'FINISHED' when 'CANCELED' then 'CANCELLED'
-                      when 'DELETED' then 'CANCELLED' when 'CONFIRMED' then 'IN_PROGRESS' else 'PREPARE' end
-        where l.workorder_id=#{workorderId} and l.line_no=1 and w.product_id is not null
-    </update>
 </mapper>
