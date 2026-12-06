@@ -1,0 +1,33 @@
+@import './mes-palette';
+
+$--color-white: $mes-card;
+$--color-primary: $mes-primary;
+$--color-success: $mes-success;
+$--color-warning: $mes-warning;
+$--color-danger: $mes-danger;
+$--color-info: $mes-text-sub;
+$--color-text-primary: $mes-text;
+$--color-text-regular: $mes-text;
+$--color-text-secondary: $mes-text-sub;
+$--color-text-placeholder: $mes-text-sub;
+$--font-family: $mes-font;
+$--border-radius-base: 6px;
+$--button-font-weight: 500;
+$--border-color-base: $mes-border-strong;
+$--border-color-light: $mes-border;
+$--border-color-lighter: $mes-border;
+$--table-border: 1px solid $mes-border;
+$--table-header-background-color: $mes-table-head;
+$--table-row-hover-background-color: $mes-primary-soft;
+$--background-color-base: $mes-table-head;
+
+/* icon font path, required */
+$--font-path: '~element-ui/lib/theme-chalk/fonts';
+
+@import "~element-ui/packages/theme-chalk/src/index";
+
+// the :export directive is the magic sauce for webpack
+// https://www.bluematador.com/blog/how-to-share-variables-between-js-and-sass
+:export {
+  theme: $--color-primary;
+}

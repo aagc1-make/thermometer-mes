@@ -1,0 +1,654 @@
+/* Shared v9 surfaces and component defaults. */
+@import './mes-palette';
+@import './mes-fonts';
+
+:root {
+  --color-primary: #{$mes-primary};
+  --color-primary-hover: #{$mes-primary-hover};
+  --color-primary-bg: #{$mes-primary-bg};
+  --color-primary-soft: #{$mes-primary-soft};
+  --color-text: #{$mes-text};
+  --color-text-secondary: #{$mes-text-sub};
+  --color-border: #{$mes-border};
+  --color-border-strong: #{$mes-border-strong};
+  --color-bg: #{$mes-bg};
+  --color-card: #{$mes-card};
+  --color-page: #{$mes-primary-soft};
+  --color-primary-rgb: #{red($mes-primary)}, #{green($mes-primary)}, #{blue($mes-primary)};
+  --color-rail: #{$mes-sidebar};
+  --color-rail-hover: #{$mes-sidebar-hover};
+  --color-rail-marker: #{$mes-marker};
+  --color-table-head: #{$mes-table-head};
+  --color-success: #{$mes-success};
+  --color-warning: #{$mes-warning};
+  --color-danger: #{$mes-danger};
+  --color-progress: #{$mes-progress};
+  --color-progress-current: #{$mes-progress-current};
+  --font-ui: #{$mes-font};
+  --font-display: "MES Newsreader", "MES Song", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, Georgia, serif;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-dialog: 10px;
+  --shadow-card: 0 1px 2px #{rgba($mes-text, .05)};
+  --transition-control: .15s ease;
+  --transition-expand: .2s ease;
+}
+
+html,
+body {
+  color: $mes-text;
+  font-family: var(--font-ui);
+}
+
+@media screen {
+  html:root,
+  html > body {
+    background-color: var(--color-bg);
+  }
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+::selection {
+  background: var(--color-primary-bg);
+  color: var(--color-text);
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.app-container {
+  min-width: 0;
+  padding: 24px clamp(16px, 2.4vw, 32px);
+  background: $mes-card;
+}
+
+.mes-page-heading {
+  margin: 0 0 20px;
+  color: var(--color-text);
+  font-size: 26px;
+  font-family: var(--font-display);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.home-heading h1,
+.pc-hero__title,
+.pc-sec__title,
+.pc-panel__title {
+  font-family: var(--font-display);
+}
+
+.app-container > .el-form--inline:has(+ .el-row.mb8),
+.app-container .el-col > .el-form--inline:has(+ .el-row.mb8),
+.app-container > .mes-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 16px;
+  padding: 14px 16px;
+  margin: 0 0 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-page);
+
+  > .el-form-item {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+
+  > .el-form-item > .el-form-item__label {
+    width: auto !important;
+    flex: none;
+    text-align: left;
+  }
+
+  > .el-form-item > .el-form-item__content {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* 查询/重置统一贴右侧，与 query-bar 的按钮位置保持一致 */
+  > .el-form-item:last-child:has(.el-button) {
+    margin-inline-start: auto;
+  }
+}
+
+.app-container > .el-row.mb8:has(> .top-right-btn),
+.app-container .el-col > .el-row.mb8:has(> .top-right-btn),
+.app-container > .mes-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 8px;
+  margin: 0 0 12px !important;
+
+  > .el-col {
+    float: none;
+    width: auto;
+    max-width: 100%;
+  }
+
+  > .top-right-btn {
+    margin-inline-start: auto;
+  }
+}
+
+.app-container > .el-table,
+.app-container .el-col > .el-table {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.mes-form-section {
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+}
+
+.mes-document-form .el-date-editor {
+  max-width: 100%;
+}
+
+.mes-form-section > .el-row {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline: -8px;
+}
+
+.mes-form-section > .el-row > .el-col {
+  padding-inline: 8px;
+}
+
+.mes-form-section__title {
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mes-timeline-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.mes-timeline-scroll > .container {
+  min-width: 680px;
+}
+
+.mes-status-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 20px;
+  background: var(--color-page);
+}
+
+.mes-status-page__content {
+  width: min(100%, 480px);
+  padding: clamp(20px, 5vw, 40px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-bg);
+}
+
+.mes-status-page__code {
+  margin: 0 0 12px;
+  color: var(--color-primary);
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.mes-status-page__detail {
+  margin: 0 0 20px;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.mes-status-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.el-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.el-button--text {
+  font-weight: 500;
+}
+
+.el-form-item__label {
+  color: $mes-text;
+  font-weight: 500;
+}
+
+.el-table {
+  border-radius: var(--radius-control);
+  font-variant-numeric: tabular-nums;
+
+  th.el-table__cell {
+    background: var(--color-table-head);
+    color: var(--color-text-secondary);
+    font-weight: 600;
+  }
+
+  .el-table__row.hover-row > td.el-table__cell {
+    background: var(--color-primary-soft);
+  }
+
+  .el-table__empty-block {
+    min-height: 112px;
+  }
+}
+
+.el-tag {
+  font-weight: 500;
+}
+
+.el-tabs__item.is-active {
+  font-weight: 600;
+}
+
+.el-card {
+  border-radius: var(--radius-card);
+
+  &.is-always-shadow, &.is-hover-shadow:hover, &.is-hover-shadow:focus {
+    box-shadow: var(--shadow-card);
+  }
+}
+
+.el-dialog {
+  border-radius: var(--radius-dialog);
+  box-shadow: 0 12px 36px rgba($mes-text, .16);
+
+  &:not(.is-fullscreen) {
+    max-width: calc(100vw - 24px);
+    max-height: calc(85vh - 16px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .el-dialog__header {
+    padding: 16px 44px 16px 20px;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+  }
+
+  .el-dialog__title {
+    color: var(--color-text);
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .el-dialog__headerbtn {
+    right: 18px;
+    top: 50%;
+  }
+
+  .el-dialog__body {
+    padding: 20px;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .el-dialog__header,
+  .el-dialog__footer {
+    flex: none;
+  }
+
+  .el-dialog__footer {
+    border-top: 1px solid var(--color-border);
+    padding: 12px 20px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.el-message-box {
+  max-width: calc(100vw - 24px);
+}
+
+.el-pagination.is-background .el-pager li:not(.disabled).active {
+  color: var(--color-primary);
+  background: var(--color-primary-bg);
+  font-weight: 600;
+}
+
+.el-progress-bar__outer {
+  background-color: var(--color-border);
+}
+
+.el-progress-bar__inner {
+  background-color: var(--color-progress);
+}
+
+.el-loading-mask {
+  background-color: rgba($mes-card, .78);
+}
+
+img {
+  max-width: 100%;
+}
+
+@media (max-width: 600px) {
+  .app-container {
+    padding: 16px 12px;
+  }
+
+  .el-dialog .el-dialog__body {
+    padding: 16px;
+  }
+
+  .el-dialog:not(.is-fullscreen) {
+    margin-top: 16px !important;
+    max-height: calc(100vh - 32px);
+  }
+
+  .mes-page-heading {
+    font-size: 24px;
+  }
+
+  .app-container > .el-form--inline:has(+ .el-row.mb8),
+  .app-container .el-col > .el-form--inline:has(+ .el-row.mb8),
+  .app-container > .mes-filters {
+    > .el-form-item:has(> .el-form-item__label) {
+      display: grid;
+      width: 100%;
+      gap: 4px;
+      > .el-form-item__label { line-height: 1.4; }
+      .el-input, .el-select, .el-date-editor { width: 100%; }
+    }
+  }
+
+  .mes-document-form .el-col,
+  .el-dialog__body .mes-document-form .el-col {
+    width: 100%;
+  }
+
+  .mes-document-form .el-form-item__label {
+    display: block;
+    width: 100% !important;
+    float: none;
+    text-align: left;
+    line-height: 1.4;
+  }
+
+  .mes-document-form .el-form-item__content {
+    margin-left: 0 !important;
+  }
+}
+
+/* ---------- 排班日历（分类/班组/个人三个视图共用） ---------- */
+
+/* 排班筛选沿用导航选中样式。 */
+.el-group-list.el-radio-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  border: none !important;
+  gap: 4px;
+
+  .el-radio-button {
+    border-bottom: none !important;
+
+    .el-radio-button__inner {
+      width: 100%;
+      text-align: left;
+      padding: 10px 14px;
+      border-radius: var(--radius-control) !important;
+      border: none !important;
+      background: $mes-card;
+      color: var(--color-text-secondary);
+      font-weight: 500;
+      box-shadow: none;
+    }
+
+    &:hover .el-radio-button__inner {
+      background: var(--color-rail-hover);
+      color: $mes-text;
+    }
+
+    &.is-active .el-radio-button__inner {
+      background: var(--color-primary-bg) !important;
+      color: var(--color-primary) !important;
+      font-weight: 600;
+      box-shadow: inset 3px 0 var(--color-rail-marker) !important;
+    }
+  }
+}
+
+/* 日历主体 */
+.el-calendar {
+  background: transparent;
+
+  .el-calendar__header {
+    padding: 10px 4px;
+
+    .el-calendar__title {
+      color: $mes-text;
+      font-weight: 700;
+      font-size: 16px;
+    }
+
+    .el-calendar__button-group .el-button {
+      border-radius: 999px;
+      border-color: $mes-border;
+      color: $mes-text-sub;
+
+      &:hover {
+        color: $mes-primary;
+        border-color: $mes-primary;
+        background: $mes-primary-bg;
+      }
+    }
+  }
+
+  .el-calendar__body {
+    padding: 4px 4px 14px;
+  }
+
+  /* 日历表头 */
+  thead th {
+    background: $mes-table-head;
+    color: $mes-text-sub;
+    padding: 9px 0;
+    font-weight: 600;
+    border-bottom: none;
+  }
+
+  /* 单元格：圆角小卡片 */
+  .el-calendar-table td {
+    border: none;
+
+    .el-calendar-day {
+      height: 92px;
+      padding: 8px 10px;
+      margin: 2px;
+      border-radius: 12px;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+
+      &:hover {
+        background: $mes-primary-soft;
+        box-shadow: 0 3px 10px rgba($mes-primary, .08);
+      }
+    }
+
+    &.is-selected .el-calendar-day {
+      background: $mes-primary-bg;
+    }
+  }
+
+  /* 当天日期的描边 */
+  .el-calendar-table td.is-today {
+    background: transparent;
+
+    .el-calendar-day {
+      box-shadow: inset 0 0 0 2px $mes-primary;
+      background: $mes-card;
+
+      &:hover {
+        background: $mes-card;
+      }
+    }
+
+    .solar {
+      color: $mes-primary;
+      font-weight: 700;
+    }
+  }
+
+  .el-calendar-table td:not(.prev):not(.next):not(.is-selected):not(.is-today) {
+    &:first-child .el-calendar-day, &:last-child .el-calendar-day {
+      background: var(--color-table-head);
+    }
+  }
+
+  .el-calendar-table .prev, .el-calendar-table .next {
+    .el-calendar-day { background: transparent; }
+    .solar, .lunar { color: mix($mes-text-sub, $mes-card, 70%); }
+  }
+}
+
+/* 日期数字与农历 */
+.el-calendar-table .el-calendar-day {
+  .solar {
+    font-size: 16px;
+    font-weight: 700;
+    color: $mes-text;
+    line-height: 22px;
+  }
+
+  .lunar {
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .lunar.festival {
+    color: var(--color-primary) !important;
+    font-weight: 600;
+  }
+}
+
+.el-calendar-table .current:nth-last-child(-n+2) .solar {
+  color: var(--color-danger);
+}
+
+/* 班/休胶囊（莫兰迪） */
+.day-pill {
+  display: inline-block;
+  min-width: 24px;
+  text-align: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 18px;
+}
+
+.day-work {
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+}
+
+.day-rest {
+  background: #edf5ef;
+  color: #36664f;
+}
+
+/* 班次使用浅色底和深色文字区分。 */
+.grid-content {
+  padding: 3px 0;
+}
+
+.shift-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+
+  i {
+    font-size: 12px;
+    flex: 0 0 auto;
+  }
+}
+
+.shift-morning {
+  background: #fbf3e2;
+  color: var(--color-warning);
+}
+
+.shift-noon {
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+}
+
+.shift-night {
+  background: var(--color-table-head);
+  color: var(--color-text);
+}
+
+/* ---------- 个人中心 ---------- */
+.app-container .el-card {
+  .el-card__header {
+    border-bottom: 1px solid $mes-border;
+    font-weight: 600;
+    color: $mes-text;
+  }
+
+  .list-group-striped {
+    .list-group-item {
+      border-bottom: 1px solid $mes-border;
+      padding: 11px 0;
+      color: $mes-text-sub;
+      font-size: 13px;
+
+      .svg-icon {
+        margin-right: 6px;
+        color: $mes-primary;
+      }
+
+      .pull-right {
+        color: $mes-text;
+        font-weight: 500;
+      }
+
+      &:last-child {
+        border-bottom: none;
+      }
+    }
+  }
+}
+
+/* 用户头像描边 */
+.text-center .user-avatar {
+  border: 3px solid $mes-card;
+  box-shadow: 0 0 0 2px $mes-primary-bg, 0 6px 16px rgba($mes-text, .18);
+}
