@@ -26,7 +26,7 @@ public class MesCodeController extends BaseController
     private static final Set<String> ALLOWED_RULES = new HashSet<>(Arrays.asList(
             "DHTZ", "LL", "TL", "CTH", "WXLL", "WXRK", "CPRK", "XSCK", "XSTH",
             "FHTZ", "YKD", "PD", "PDJH", "BG", "ZJ", "IQC", "IPQC", "OQC", "RQC",
-            "JYYP", "RW", "LZK", "SCK", "WXD", "ZCL", "ZCR", "BZ", "GD"));
+            "JYYP", "RW", "LZK", "SCK", "WXD", "ZCL", "ZCR", "BZ", "GD", "XSDD"));
 
     @Autowired
     private CodeSequenceService codeSequenceService;

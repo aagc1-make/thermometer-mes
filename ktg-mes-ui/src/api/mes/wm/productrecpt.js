@@ -63,7 +63,7 @@ export function execute(recptId) {
   })
 }
 
-export function confirmProductStocking(recptId) {
+export function confirmStocking(recptId) {
   return request({ url: '/mes/wm/productrecpt/confirmStocking/' + recptId, method: 'post' })
 }
 
