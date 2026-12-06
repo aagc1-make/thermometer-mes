@@ -36,6 +36,18 @@ export const railDomains = [
     groups: []
   },
   {
+    key: 'order',
+    title: '订单',
+    icon: 'nav-file-description',
+    roots: ['/order'],
+    // 销售履约页在 sys_menu 中挂在「仓储管理」下，这里跨域归入「订单」域展示
+    extraPaths: ['/mes/wm/salesnotice', '/mes/wm/productsales'],
+    groups: [
+      ['客户订单', ['salesorder']],
+      ['销售履约', ['salesnotice', 'productsales']]
+    ]
+  },
+  {
     key: 'md',
     title: '主数据',
     icon: 'nav-database',
@@ -54,7 +66,7 @@ export const railDomains = [
     groups: [
       ['库存管理', ['wmstock', 'transaction', 'batch']],
       ['入库管理', ['itemrecpt', 'arrivalnotice', 'productrecpt', 'miscrecpt']],
-      ['出库管理', ['issue', 'salesorder', 'productsales', 'salesnotice', 'miscissue', 'transfer']],
+      ['出库管理', ['issue', 'miscissue', 'transfer']],
       ['退料退货', ['rtissue', 'rtvendor', 'rtsales']],
       ['其他业务', ['stocktaking', 'package', 'barcode', 'sn', 'outsourceissue', 'outsourcerecpt']]
     ]
@@ -131,8 +143,14 @@ export const railDomains = [
 /** 根据当前路由 path 找出所属的域 */
 export function findDomainByPath(path) {
   if (!path) return railDomains[0]
+  const p = String(path).replace(/\/+$/, '') || '/'
+  // 跨域归属优先：/mes/wm/salesnotice、/mes/wm/productsales 虽挂在仓储菜单下，实际归「订单」域
+  const extraHit = railDomains.find(d =>
+    (d.extraPaths || []).some(x => p === x || p.indexOf(x + '/') === 0)
+  )
+  if (extraHit) return extraHit
   // 优先精确前缀匹配，其次做长度倒序避免 /mes/md 抢到 /mes/pro 的子路径
   const sorted = [...railDomains].sort((a, b) => b.roots.join('').length - a.roots.join('').length)
-  const hit = sorted.find(d => d.roots.some(r => path === r || path.indexOf(r + '/') === 0))
+  const hit = sorted.find(d => d.roots.some(r => p === r || p.indexOf(r + '/') === 0))
   return hit || railDomains[0]
 }
