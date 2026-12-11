@@ -1,0 +1,115 @@
+package com.ktg.mes.optimization.controller;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.ktg.common.core.domain.AjaxResult;
+import com.ktg.mes.optimization.async.AsyncTaskRegistry;
+import com.ktg.mes.optimization.async.OrderAsyncTaskService;
+import com.ktg.mes.optimization.doc.JFreeChartService;
+import com.ktg.mes.optimization.doc.PoiDocumentService;
+import com.ktg.mes.optimization.screen.ScreenRegionService;
+import com.ktg.mes.wm.domain.WmSalesOrder;
+import com.ktg.mes.wm.service.IWmSalesOrderService;
+
+/**
+ * 优化功能演示接口：大屏区域数据、POI Word/PPT、JFreeChart、异步任务。
+ */
+@RestController
+@RequestMapping("/mes/optimization")
+@PreAuthorize("@ss.hasPermi('mes:wm:salesorder:list')")
+public class OptimizationController
+{
+    @Autowired
+    private IWmSalesOrderService wmSalesOrderService;
+
+    @Autowired
+    private ScreenRegionService screenRegionService;
+
+    @Autowired
+    private PoiDocumentService poiDocumentService;
+
+    @Autowired
+    private JFreeChartService jFreeChartService;
+
+    @Autowired
+    private OrderAsyncTaskService orderAsyncTaskService;
+
+    @Autowired
+    private AsyncTaskRegistry asyncTaskRegistry;
+
+    @GetMapping("/health")
+    public AjaxResult health()
+    {
+        return AjaxResult.success("OK");
+    }
+
+    @GetMapping("/screen/region")
+    public AjaxResult region()
+    {
+        return AjaxResult.success(screenRegionService.aggregate());
+    }
+
+    @GetMapping("/doc/word")
+    public ResponseEntity<byte[]> word()
+    {
+        byte[] data = poiDocumentService.buildOrderWord(orders());
+        return download(data, "orders.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    }
+
+    @GetMapping("/doc/ppt")
+    public ResponseEntity<byte[]> ppt()
+    {
+        byte[] data = poiDocumentService.buildOrderPpt(orders());
+        return download(data, "orders.pptx",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    }
+
+    @GetMapping("/chart/orders.png")
+    public ResponseEntity<byte[]> chart()
+    {
+        byte[] data = jFreeChartService.buildOrderAmountChart(orders());
+        return download(data, "orders.png", "image/png");
+    }
+
+    @PostMapping("/async/order/{orderId}")
+    public AjaxResult submitAsync(@PathVariable("orderId") Long orderId)
+    {
+        return AjaxResult.success(orderAsyncTaskService.submitOrderPostProcess(orderId));
+    }
+
+    @GetMapping("/async/status/{taskId}")
+    public AjaxResult asyncStatus(@PathVariable("taskId") String taskId)
+    {
+        Map<String, Object> task = asyncTaskRegistry.get(taskId);
+        return task == null ? AjaxResult.error("任务不存在") : AjaxResult.success(task);
+    }
+
+    private List<WmSalesOrder> orders()
+    {
+        List<WmSalesOrder> list = wmSalesOrderService.selectWmSalesOrderList(new WmSalesOrder());
+        return list == null ? Collections.emptyList() : list;
+    }
+
+    private ResponseEntity<byte[]> download(byte[] data, String filename, String contentType)
+    {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(contentType));
+        headers.setContentDispositionFormData("attachment", filename);
+        return new ResponseEntity<>(data, headers, HttpStatus.OK);
+    }
+}

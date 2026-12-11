@@ -191,11 +191,44 @@
         </el-table-column>
       </el-table>
     </section>
+
+    <!-- 区域分布（订单省份）：热力 + 散点/流向 + 排行 -->
+    <div class="pc-sec">
+      <h3 class="pc-sec__title"><span>区域分布（订单省份）</span></h3>
+    </div>
+    <div class="pc-grid">
+      <section class="pc-panel pc-panel--half">
+        <header class="pc-panel__head">
+          <h3 class="pc-panel__title"><span>区域热力</span></h3>
+        </header>
+        <div ref="chartRegionMap" class="pc-panel__chart"></div>
+      </section>
+      <section class="pc-panel pc-panel--half">
+        <header class="pc-panel__head">
+          <h3 class="pc-panel__title"><span>区域散点/流向</span></h3>
+        </header>
+        <div ref="chartRegionFlow" class="pc-panel__chart"></div>
+      </section>
+    </div>
+    <section class="pc-panel pc-panel--full">
+      <header class="pc-panel__head">
+        <h3 class="pc-panel__title"><span>区域排行{{ selectedProvince ? ' · ' + selectedProvince : '' }}</span></h3>
+        <el-button v-if="selectedProvince" size="mini" icon="el-icon-refresh-left" @click="clearRegionFilter">清除筛选</el-button>
+      </header>
+      <el-table :data="regionRank" size="mini" max-height="220" :row-class-name="regionRowClass">
+        <el-table-column prop="name" label="省份" width="120" />
+        <el-table-column prop="value" label="订单数" width="100" align="right" />
+        <el-table-column label="订单金额" min-width="140" align="right">
+          <template slot-scope="s">{{ s.row.amount == null ? '-' : s.row.amount }}</template>
+        </el-table-column>
+      </el-table>
+    </section>
   </div>
 </template>
 
 <script>
 import * as echarts from 'echarts'
+import 'echarts/map/js/china'
 import screenfull from 'screenfull'
 import request from '@/utils/request'
 import { getMdItem } from '@/api/mes/md/mdItem'
@@ -219,6 +252,22 @@ const STOCK_GRADIENTS = [
   hGrad('#d8e6de', '#4d7358'),
   hGrad('#e5d3b1', '#b18344')
 ]
+
+// 省份中心点坐标，用于区域散点/流向图
+const PROVINCE_COORD = {
+  '北京': [116.40, 39.90], '天津': [117.20, 39.12], '河北': [114.50, 38.04],
+  '山西': [112.55, 37.87], '内蒙古': [111.67, 40.82], '辽宁': [123.43, 41.80],
+  '吉林': [125.32, 43.90], '黑龙江': [126.63, 45.75], '上海': [121.47, 31.23],
+  '江苏': [118.78, 32.06], '浙江': [120.15, 30.28], '安徽': [117.28, 31.86],
+  '福建': [119.30, 26.08], '江西': [115.89, 28.68], '山东': [117.00, 36.65],
+  '河南': [113.65, 34.76], '湖北': [114.30, 30.60], '湖南': [113.00, 28.21],
+  '广东': [113.27, 23.13], '广西': [108.33, 22.84], '海南': [110.35, 20.02],
+  '重庆': [106.55, 29.56], '四川': [104.07, 30.67], '贵州': [106.71, 26.57],
+  '云南': [102.71, 25.04], '西藏': [91.11, 29.97], '陕西': [108.95, 34.27],
+  '甘肃': [103.82, 36.06], '青海': [101.78, 36.62], '宁夏': [106.27, 38.47],
+  '新疆': [87.62, 43.79], '台湾': [121.52, 25.03], '香港': [114.17, 22.32],
+  '澳门': [113.54, 22.19]
+}
 
 // 长名称折行显示，避免坐标轴标签互相压字
 const wrapLabel = (value, size) => {
@@ -244,6 +293,9 @@ export default {
       stockWarnings: [],
       stockAlerts: [],
       woList: [],
+      regionRows: [],
+      regionRank: [],
+      selectedProvince: '',
       overdue: 0,
       kpi: { woTotal: 0, woDone: 0, rate: 0, unq: 0, stock: 0, stockWh: 3, machRate: 0, machRun: 0, machTotal: 0 }
     }
@@ -345,12 +397,14 @@ export default {
       this.charts.trend = echarts.init(this.$refs.chartTrend)
       this.charts.stock = echarts.init(this.$refs.chartStock)
       this.charts.machinery = echarts.init(this.$refs.chartMachinery)
+      this.charts.regionMap = echarts.init(this.$refs.chartRegionMap)
+      this.charts.regionFlow = echarts.init(this.$refs.chartRegionFlow)
     },
     async loadAll() {
       if (this.loading) return
       this.loading = true
       try {
-        await Promise.all([this.loadWorkorder(), this.loadStock(), this.loadMachinery(), this.loadTrend(), this.loadKpi()])
+        await Promise.all([this.loadWorkorder(), this.loadStock(), this.loadMachinery(), this.loadTrend(), this.loadKpi(), this.loadRegion()])
         this.updatedAt = this.now()
       } catch (e) {
         this.updatedAt = this.now() + '（部分数据加载失败）'
@@ -589,6 +643,90 @@ export default {
           data
         }]
       }, true)
+    },
+    // 区域分布：订单省份热力 + 散点/流向 + 排行下钻
+    async loadRegion() {
+      let rows = []
+      try {
+        const res = await request({ url: '/mes/optimization/screen/region', method: 'get' })
+        rows = (res && res.data) || []
+      } catch (e) {
+        rows = []
+      }
+      if (!rows.length) {
+        rows = [
+          { name: '广东', value: 8, amount: 12800 },
+          { name: '江苏', value: 6, amount: 9600 },
+          { name: '浙江', value: 5, amount: 8000 },
+          { name: '山东', value: 4, amount: 6400 },
+          { name: '四川', value: 3, amount: 4800 }
+        ]
+      }
+      this.regionRows = rows
+      this.selectedProvince = ''
+      this.regionRank = [...rows].sort((a, b) => Number(b.value || 0) - Number(a.value || 0))
+      this.renderRegion()
+    },
+    renderRegion() {
+      if (!this.charts.regionMap || !this.charts.regionFlow) return
+      const data = this.regionRows.map(r => ({ name: r.name, value: Number(r.value || 0), amount: r.amount }))
+      const max = Math.max(1, ...data.map(d => d.value))
+
+      this.charts.regionMap.setOption({
+        tooltip: Object.assign({ trigger: 'item', formatter: p => `${p.name}<br/>订单数：${p.value || 0}` }, PC_TOOLTIP),
+        visualMap: {
+          min: 0, max, left: 8, bottom: 8, calculable: true,
+          inRange: { color: ['#f3e6dc', '#d8b39c', '#a2462e'] },
+          textStyle: { color: '#62594e', fontSize: 10 }
+        },
+        series: [{
+          name: '订单分布', type: 'map', map: 'china', roam: true, zoom: 1.15,
+          label: { show: false },
+          itemStyle: { areaColor: '#f7f1e8', borderColor: '#c8bbad', borderWidth: 0.6 },
+          emphasis: { label: { show: true, color: '#28251f' }, itemStyle: { areaColor: '#e5bba8' } },
+          data
+        }]
+      }, true)
+
+      const scatterData = data
+        .filter(d => PROVINCE_COORD[d.name])
+        .map(d => ({ name: d.name, value: [...PROVINCE_COORD[d.name], d.value] }))
+      this.charts.regionFlow.setOption({
+        tooltip: Object.assign({ trigger: 'item', formatter: p => `${p.name}<br/>订单数：${p.value[2] || 0}` }, PC_TOOLTIP),
+        geo: {
+          map: 'china', roam: true, zoom: 1.15,
+          label: { show: false },
+          itemStyle: { areaColor: '#f7f1e8', borderColor: '#c8bbad', borderWidth: 0.6 },
+          emphasis: { label: { show: true, color: '#28251f' }, itemStyle: { areaColor: '#e5bba8' } }
+        },
+        series: [{
+          name: '区域散点', type: 'effectScatter', coordinateSystem: 'geo',
+          rippleEffect: { brushType: 'stroke' },
+          symbolSize: v => 6 + Math.min(18, Number(v[2] || 0) * 2),
+          itemStyle: { color: '#a2462e' },
+          data: scatterData
+        }]
+      }, true)
+
+      this.charts.regionMap.off('click')
+      this.charts.regionMap.on('click', p => this.onRegionClick(p.name))
+      this.charts.regionFlow.off('click')
+      this.charts.regionFlow.on('click', p => this.onRegionClick(p.name))
+    },
+    onRegionClick(name) {
+      if (!name || name === '其他') return
+      this.selectedProvince = this.selectedProvince === name ? '' : name
+      const rows = this.selectedProvince
+        ? this.regionRows.filter(r => r.name === this.selectedProvince)
+        : this.regionRows
+      this.regionRank = [...rows].sort((a, b) => Number(b.value || 0) - Number(a.value || 0))
+    },
+    clearRegionFilter() {
+      this.selectedProvince = ''
+      this.regionRank = [...this.regionRows].sort((a, b) => Number(b.value || 0) - Number(a.value || 0))
+    },
+    regionRowClass({ row }) {
+      return this.selectedProvince && row.name === this.selectedProvince ? 'pc-row--done' : ''
     },
     // ④ 产量趋势：截至今天近14天的已完成报工合格数
     async loadTrend() {

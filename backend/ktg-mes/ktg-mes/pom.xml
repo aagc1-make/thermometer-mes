@@ -35,6 +35,25 @@
             <version>4.13.2</version>
             <scope>test</scope>
         </dependency>
+        <!-- CXF WebService：课程“Web Service 服务化” -->
+        <dependency>
+            <groupId>org.apache.cxf</groupId>
+            <artifactId>cxf-spring-boot-starter-jaxws</artifactId>
+            <version>3.5.5</version>
+        </dependency>
+        <!-- 仅测试：为单元测试中的 Endpoint.publish 提供独立 HTTP 传输 -->
+        <dependency>
+            <groupId>org.apache.cxf</groupId>
+            <artifactId>cxf-rt-transports-http-jetty</artifactId>
+            <version>3.5.5</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- JFreeChart：课程“数据可视化”桌面端/图表导出 -->
+        <dependency>
+            <groupId>org.jfree</groupId>
+            <artifactId>jfreechart</artifactId>
+            <version>1.5.4</version>
+        </dependency>
         <!--jasperreport组件-->
 <!--        <dependency>-->
 <!--            <groupId>net.sf.jasperreports</groupId>-->

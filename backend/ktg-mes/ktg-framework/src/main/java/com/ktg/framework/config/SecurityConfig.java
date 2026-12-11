@@ -119,6 +119,8 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
                 .antMatchers("/*/api-docs").anonymous()
                 .antMatchers("/druid/**").anonymous()
                 .antMatchers("/websocket/**").anonymous()
+                // CXF WebService 端点（WSDL/SOAP）：由 SOAP 客户端直接访问，不携带 JWT
+                .antMatchers("/ws/**").permitAll()
                 .antMatchers("/print/client/getAll").anonymous()
                 .antMatchers("/system/autocode/get/**").permitAll()
                 .antMatchers("/mobile/print/printerconfig/*").permitAll()

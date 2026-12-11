@@ -24,7 +24,7 @@ import com.ktg.mes.wm.service.IWmItemRecptService;
 import com.ktg.mes.wm.service.IWmOutsourceRecptLineService;
 import com.ktg.mes.wm.service.IWmOutsourceRecptService;
 import com.ktg.mes.wm.service.impl.ItemRecptWorkflowService;
-import com.ktg.system.strategy.AutoCodeUtil;
+import com.ktg.system.service.CodeSequenceService;
 import org.junit.Test;
 
 import java.lang.reflect.InvocationHandler;
@@ -343,10 +343,15 @@ public class PurchaseQualityHardeningTest {
     }
 
     /** 编码工具桩：固定返回可预测的单号，避免测试触发真实编码规则。 */
-    private static AutoCodeUtil autoCode() {
-        return new AutoCodeUtil() {
+    private static CodeSequenceService autoCode() {
+        return new CodeSequenceService() {
             @Override
-            public String genSerialCode(String ruleCode, String inputCharacter) {
+            public String generateCode(String ruleCode) {
+                return "IT-" + ruleCode;
+            }
+
+            @Override
+            public String generateChainCode(String ruleCode, String referenceCode) {
                 return "IT-" + ruleCode;
             }
         };

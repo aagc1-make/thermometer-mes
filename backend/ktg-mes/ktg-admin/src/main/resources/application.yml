@@ -16,6 +16,10 @@ ktg-mes:
   # 验证码类型 math 数组计算 char 字符验证
   captchaType: math
 
+# 优化功能配置（CXF WebService）
+cxf:
+  path: /ws
+
 # 开发环境配置
 server:
   # 服务器的HTTP端口，默认为8080
@@ -147,6 +151,17 @@ minio:
 #   MES_AI_KEY     DeepSeek 主模型（意图识别，质量优先）
 #   MES_AI_FB_KEY  智谱 GLM-4-Flash 兜底（免费，主模型失败时切换）
 mes:
+  # 优化功能：RMI 远程订单查询
+  rmi:
+    enabled: true
+    port: 1099
+    service-name: OrderQueryService
+  # 优化功能：异步任务线程池
+  async:
+    core-pool-size: 4
+    max-pool-size: 8
+    queue-capacity: 100
+    keep-alive-seconds: 60
   knowledge:
     # 个人知识库的问答与图谱抽取模型，默认跟随本地模型设置
     model: ${MES_AI_LOCAL_MODEL:qwen2.5:7b-instruct-q4_K_M}
