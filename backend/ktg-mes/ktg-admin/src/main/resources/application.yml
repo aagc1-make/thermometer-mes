@@ -62,6 +62,19 @@ spring:
     basename: i18n/messages
   profiles:
     active: druid
+  # 数据库版本化迁移（BASE-02）
+  flyway:
+    # 关闭开关：MES_FLYWAY_ENABLED=false
+    enabled: ${MES_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    table: flyway_schema_history
+    # 既有非空库（j2eedb）直接打基线，不再执行 V1/V2，避免破坏线上数据
+    baseline-on-migrate: true
+    baseline-version: 3
+    baseline-description: 既有 j2eedb 结构与数据基线
+    validate-on-migrate: true
+    # 迁移脚本里含有 ${} 字面量时不被占位符替换
+    placeholder-replacement: false
   # 文件上传
   servlet:
      multipart:

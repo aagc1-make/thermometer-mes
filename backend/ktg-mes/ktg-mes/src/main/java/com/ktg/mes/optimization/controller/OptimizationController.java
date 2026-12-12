@@ -1,6 +1,8 @@
 package com.ktg.mes.optimization.controller;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.mes.optimization.async.AsyncTaskRegistry;
 import com.ktg.mes.optimization.async.OrderAsyncTaskService;
+import com.ktg.mes.optimization.db.DbRoutingProbeService;
 import com.ktg.mes.optimization.doc.JFreeChartService;
 import com.ktg.mes.optimization.doc.PoiDocumentService;
 import com.ktg.mes.optimization.screen.ScreenRegionService;
@@ -51,10 +54,30 @@ public class OptimizationController
     @Autowired
     private AsyncTaskRegistry asyncTaskRegistry;
 
+    @Autowired
+    private DbRoutingProbeService dbRoutingProbeService;
+
     @GetMapping("/health")
     public AjaxResult health()
     {
         return AjaxResult.success("OK");
+    }
+
+    /**
+     * 读写分离探针（DB-01）：连续 4 次读请求应在两个从节点之间轮询，主库读固定落 master
+     */
+    @GetMapping("/db/routing")
+    public AjaxResult dbRouting()
+    {
+        List<Map<String, Object>> slaveReads = new ArrayList<>();
+        for (int i = 0; i < 4; i++)
+        {
+            slaveReads.add(dbRoutingProbeService.readFromSlave());
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("master", dbRoutingProbeService.readFromMaster());
+        data.put("slaveReads", slaveReads);
+        return AjaxResult.success(data);
     }
 
     @GetMapping("/screen/region")

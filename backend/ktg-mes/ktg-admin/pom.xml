@@ -73,6 +73,12 @@
             <artifactId>ktg-print</artifactId>
         </dependency>
 
+        <!-- 数据库版本化迁移（BASE-02），版本由 spring-boot-dependencies 统一管理 -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+
 
     </dependencies>
 

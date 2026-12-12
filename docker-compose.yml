@@ -1,0 +1,218 @@
+# =====================================================================
+# 红外测温枪 MES · 一键编排（BASE-01）
+#
+#   1) 复制 .env.example 为 .env 并填写密码
+#   2) docker compose up -d
+#   3) 前端 http://localhost/    后端 http://localhost:8080/
+#
+# 数据库拓扑：mysql-master（写） + mysql-slave1/mysql-slave2（读），GTID + ROW binlog
+# 迁移：后端启动时由 Flyway 自动建表灌数（空库执行 V1/V2，既有库只打基线）
+# =====================================================================
+name: ktg-mes
+
+x-mysql-common: &mysql-common
+  image: mysql:8.0
+  restart: unless-stopped
+  environment:
+    TZ: Asia/Shanghai
+    MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+    MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+    MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+  healthcheck:
+    test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+    interval: 10s
+    timeout: 5s
+    retries: 20
+    start_period: 40s
+
+services:
+  # ------------------------- 一主两从 -------------------------
+  mysql-master:
+    <<: *mysql-common
+    container_name: ktg-mysql-master
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --sync-binlog=1
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-authentication-plugin=mysql_native_password
+      - --binlog-expire-logs-seconds=86400
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MES_DB_NAME:-j2eedb}
+      MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+      MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+    ports:
+      - "${MYSQL_MASTER_PORT:-3306}:3306"
+    volumes:
+      - mysql-master-data:/var/lib/mysql
+      - ./docker/mysql/master-init.sh:/docker-entrypoint-initdb.d/00-replication.sh:ro
+
+  mysql-slave1:
+    <<: *mysql-common
+    container_name: ktg-mysql-slave1
+    command:
+      - --server-id=2
+      - --relay-log=relay-bin
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --read-only=ON
+      - --super-read-only=ON
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-authentication-plugin=mysql_native_password
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_MASTER_HOST: mysql-master
+      MYSQL_MASTER_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+      MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+    ports:
+      - "${MYSQL_SLAVE1_PORT:-3307}:3306"
+    volumes:
+      - mysql-slave1-data:/var/lib/mysql
+      - ./docker/mysql/slave-init.sh:/docker-entrypoint-initdb.d/00-replication.sh:ro
+    depends_on:
+      mysql-master:
+        condition: service_healthy
+
+  mysql-slave2:
+    <<: *mysql-common
+    container_name: ktg-mysql-slave2
+    command:
+      - --server-id=3
+      - --relay-log=relay-bin
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --read-only=ON
+      - --super-read-only=ON
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-authentication-plugin=mysql_native_password
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_MASTER_HOST: mysql-master
+      MYSQL_MASTER_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+      MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+    ports:
+      - "${MYSQL_SLAVE2_PORT:-3308}:3306"
+    volumes:
+      - mysql-slave2-data:/var/lib/mysql
+      - ./docker/mysql/slave-init.sh:/docker-entrypoint-initdb.d/00-replication.sh:ro
+    depends_on:
+      mysql-master:
+        condition: service_healthy
+
+  # ------------------------- 中间件 -------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: ktg-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: ktg-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-mes}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-mes}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_CONSOLE_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  neo4j:
+    image: neo4j:5-community
+    container_name: ktg-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-neo4j123456}
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j-data:/data
+
+  memcached:
+    image: memcached:1.6-alpine
+    container_name: ktg-memcached
+    restart: unless-stopped
+    ports:
+      - "${MEMCACHED_PORT:-11211}:11211"
+
+  # ------------------------- 应用 -------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    image: ktg-mes-backend:3.8.2
+    container_name: ktg-mes-backend
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      # 主库（写）
+      MES_DB_URL: jdbc:mysql://mysql-master:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+      MES_DB_USER: root
+      MES_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      # 从库分组（读，轮询两个节点）
+      MES_DB_SLAVE_ENABLED: "true"
+      MES_DB_SLAVE1_URL: jdbc:mysql://mysql-slave1:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+      MES_DB_SLAVE2_URL: jdbc:mysql://mysql-slave2:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+      # Flyway 版本化迁移
+      MES_FLYWAY_ENABLED: "true"
+      # Redis（覆盖 application.yml 中的 127.0.0.1）
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: "6379"
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      mysql-master:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/mes/optimization/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+    image: ktg-mes-ui:3.8.2
+    container_name: ktg-mes-ui
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      - backend
+
+volumes:
+  mysql-master-data:
+  mysql-slave1-data:
+  mysql-slave2-data:
+  redis-data:
+  rabbitmq-data:
+  neo4j-data:

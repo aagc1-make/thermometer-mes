@@ -75,6 +75,12 @@ export const constantRoutes = [
     ]
   },
   {
+    path: '/screen',
+    component: () => import('@/views/mes/screen/index'),
+    hidden: true,
+    meta: { title: '生产运行大屏' }
+  },
+  {
     path: '/user',
     component: Layout,
     hidden: true,

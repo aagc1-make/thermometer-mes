@@ -11,6 +11,7 @@
       <div class="pc-hero__meta">
         <span class="pc-hero__time"><i class="el-icon-time"></i>数据更新时间：{{ updatedAt }}</span>
         <el-button class="pc-hero__btn" size="mini" icon="el-icon-refresh" :loading="loading" @click="loadAll">立即刷新</el-button>
+        <el-button class="pc-hero__btn" size="mini" icon="el-icon-monitor" @click="openDarkScreen">深色大屏</el-button>
         <el-button
           class="pc-hero__btn"
           size="mini"
@@ -324,6 +325,10 @@ export default {
     Object.values(this.charts).forEach(c => c && c.dispose())
   },
   methods: {
+    openDarkScreen() {
+      const { href } = this.$router.resolve('/screen')
+      window.open(href, '_blank')
+    },
     async toggleFullscreen() {
       if (!screenfull.isEnabled) {
         this.$message.warning('当前浏览器不支持全屏显示')
