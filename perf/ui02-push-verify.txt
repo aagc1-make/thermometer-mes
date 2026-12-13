@@ -1,0 +1,11 @@
+UI-02 push chain verification (write -> Redis Pub/Sub -> WebSocket)
+- time: 2026/12/13 10:02:31
+- write: PUT http://127.0.0.1:8080/mes/dv/machinery (device edit), http status 200, cost 180 ms
+
+| subscriber instance | handshake | message | receive after write (ms) | publish -> receive (ms) |
+| --- | --- | --- | --- | --- |
+| 8080 | 101 | machinery/edit | -8 | 51 |
+| 8082 | 101 | machinery/edit | -2 | 57 |
+
+- raw message 8080: {"type":"machinery","action":"edit","ts":1797127351103,"time":"2026-12-13 10:02:31.103","data":{"machineryCode":"TG-MC-001"}}
+- raw message 8082: {"type":"machinery","action":"edit","ts":1797127351103,"time":"2026-12-13 10:02:31.103","data":{"machineryCode":"TG-MC-001"}}

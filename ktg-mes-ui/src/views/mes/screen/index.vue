@@ -7,6 +7,8 @@
           <span>数据源：{{ kpi.woTotal ? '在线' : '连接中' }}</span>
           <span class="ds-sep">|</span>
           <span>刷新：30s</span>
+          <span class="ds-sep">|</span>
+          <span>推送：{{ wsStatus }}</span>
         </div>
         <h1 class="ds-head__title">红外测温枪 MES · 生产运行大屏</h1>
         <div class="ds-head__side ds-head__side--right">
@@ -126,6 +128,12 @@ export default {
       isFullscreen: false,
       scale: 1,
       timer: null,
+      ws: null,
+      wsStatus: '连接中',
+      wsHeartbeat: null,
+      wsRetry: null,
+      reloadTimer: null,
+      lastPushAt: '-',
       updatedAt: '-',
       charts: {},
       workorderRows: [],
@@ -183,17 +191,82 @@ export default {
       this.initCharts()
       this.loadAll()
       this.timer = setInterval(this.loadAll, 30000)
+      this.initPush()
     })
     window.addEventListener('resize', this.resize)
     if (screenfull.isEnabled) screenfull.on('change', this.onFullscreenChange)
   },
   beforeDestroy() {
     if (this.timer) clearInterval(this.timer)
+    if (this.reloadTimer) clearTimeout(this.reloadTimer)
+    this.closePush()
     window.removeEventListener('resize', this.resize)
     if (screenfull.isEnabled) screenfull.off('change', this.onFullscreenChange)
     Object.values(this.charts).forEach(c => c && c.dispose())
   },
   methods: {
+    // UI-02：业务事件 -> Redis Pub/Sub -> WebSocket，收到推送后 300ms 合并刷新
+    initPush() {
+      this.closePush()
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      try {
+        this.ws = new WebSocket(`${proto}//${window.location.host}/websocket/mes`)
+      } catch (e) {
+        this.wsStatus = '不可用'
+        return
+      }
+      this.ws.onopen = () => {
+        this.wsStatus = '已连接'
+        this.wsHeartbeat = setInterval(() => {
+          if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send('heartbeat-iot')
+        }, 25000)
+      }
+      this.ws.onmessage = (e) => {
+        const raw = e.data
+        if (!raw || raw === 'OK') return
+        let evt
+        try {
+          evt = JSON.parse(raw)
+        } catch (err) {
+          return
+        }
+        this.lastPushAt = evt.time || '-'
+        this.scheduleReload()
+      }
+      this.ws.onclose = () => {
+        this.wsStatus = '重连中'
+        if (this.wsHeartbeat) {
+          clearInterval(this.wsHeartbeat)
+          this.wsHeartbeat = null
+        }
+        this.wsRetry = setTimeout(this.initPush, 3000)
+      }
+      this.ws.onerror = () => {
+        this.wsStatus = '异常'
+      }
+    },
+    closePush() {
+      if (this.wsHeartbeat) {
+        clearInterval(this.wsHeartbeat)
+        this.wsHeartbeat = null
+      }
+      if (this.wsRetry) {
+        clearTimeout(this.wsRetry)
+        this.wsRetry = null
+      }
+      if (this.ws) {
+        this.ws.onclose = null
+        this.ws.close()
+        this.ws = null
+      }
+    },
+    scheduleReload() {
+      if (this.reloadTimer) return
+      this.reloadTimer = setTimeout(() => {
+        this.reloadTimer = null
+        this.loadAll()
+      }, 300)
+    },
     resize() {
       const w = window.innerWidth
       const h = window.innerHeight

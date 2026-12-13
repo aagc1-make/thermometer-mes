@@ -2,6 +2,7 @@ package com.ktg.mes.dv.controller;
 
 import com.ktg.common.annotation.Log;
 import com.ktg.common.cache.MesCacheManager;
+import com.ktg.common.constant.HttpStatus;
 import com.ktg.common.constant.UserConstants;
 import com.ktg.common.core.controller.BaseController;
 import com.ktg.common.core.domain.AjaxResult;
@@ -12,6 +13,7 @@ import com.ktg.common.utils.SecurityUtils;
 import com.ktg.common.utils.poi.ExcelUtil;
 import com.ktg.mes.dv.domain.DvMachinery;
 import com.ktg.mes.dv.service.IDvMachineryService;
+import com.ktg.mes.optimization.push.ScreenEventPublisher;
 import com.ktg.mes.wm.utils.WmBarCodeUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -46,6 +48,16 @@ public class DvMachineryController extends BaseController
 
     @Autowired
     private MesCacheManager mesCacheManager;
+
+    @Autowired
+    private ScreenEventPublisher screenEventPublisher;
+
+    /** 大屏事件：设备台账变化（UI-02） */
+    private void notifyScreen(String action, DvMachinery dvMachinery)
+    {
+        screenEventPublisher.publish("machinery", action, "machineryCode",
+                dvMachinery == null ? null : dvMachinery.getMachineryCode());
+    }
 
     /**
      * 查询设备列表
@@ -106,6 +118,10 @@ public class DvMachineryController extends BaseController
         }
         AjaxResult result = dvMachineryService.insertDvMachinery(dvMachinery);
         evictListCache();
+        if (Integer.valueOf(HttpStatus.SUCCESS).equals(result.get(AjaxResult.CODE_TAG)))
+        {
+            notifyScreen("add", dvMachinery);
+        }
         return result;
     }
 
@@ -122,6 +138,10 @@ public class DvMachineryController extends BaseController
         }
         AjaxResult result = dvMachineryService.updateDvMachinery(dvMachinery);
         evictListCache();
+        if (Integer.valueOf(HttpStatus.SUCCESS).equals(result.get(AjaxResult.CODE_TAG)))
+        {
+            notifyScreen("edit", dvMachinery);
+        }
         return result;
     }
 
@@ -135,6 +155,10 @@ public class DvMachineryController extends BaseController
     {
         int rows = dvMachineryService.deleteDvMachineryByMachineryIds(machineryIds);
         evictListCache();
+        if (rows > 0)
+        {
+            notifyScreen("remove", null);
+        }
         return toAjax(rows);
     }
 
@@ -151,6 +175,7 @@ public class DvMachineryController extends BaseController
         String operName = SecurityUtils.getUsername();
         String message = dvMachineryService.importMachinery(dvMachineryList, updateSupport, operName);
         evictListCache();
+        notifyScreen("import", null);
         return AjaxResult.success(message);
     }
 

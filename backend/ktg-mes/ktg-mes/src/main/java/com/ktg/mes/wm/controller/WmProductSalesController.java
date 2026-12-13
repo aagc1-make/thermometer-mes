@@ -15,6 +15,7 @@ import com.ktg.mes.wm.domain.vo.WorkorderProductSaleVO;
 import com.ktg.mes.wm.service.*;
 import com.ktg.mes.linkage.FormLinkagePolicy;
 import com.ktg.mes.linkage.SalesQualityLinkageService;
+import com.ktg.mes.optimization.push.ScreenEventPublisher;
 import org.apache.commons.collections.CollectionUtils;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,6 +72,22 @@ public class WmProductSalesController extends BaseController
 
     @Autowired
     private IWmSalesNoticeService wmSalesNoticeService;
+
+    @Autowired
+    private ScreenEventPublisher screenEventPublisher;
+
+    /** 大屏事件：销售出库（发货）变化（UI-02，发货后大屏 2 秒内自动刷新） */
+    private void notifyScreen(String action, WmProductSales sales)
+    {
+        java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+        if (sales != null)
+        {
+            data.put("salesId", sales.getSalesId());
+            data.put("salesCode", sales.getSalesCode());
+            data.put("status", sales.getStatus());
+        }
+        screenEventPublisher.publish("sales", action, data);
+    }
 
     /**
      * 查询销售出库单列表
@@ -141,7 +158,12 @@ public class WmProductSalesController extends BaseController
             return AjaxResult.error("出库单编号已存在！");
         }
         wmProductSales.setCreateBy(getUsername());
-        return toAjax(wmProductSalesService.insertWmProductSales(wmProductSales));
+        int rows = wmProductSalesService.insertWmProductSales(wmProductSales);
+        if (rows > 0)
+        {
+            notifyScreen("add", wmProductSales);
+        }
+        return toAjax(rows);
     }
 
     /**
@@ -194,6 +216,10 @@ public class WmProductSalesController extends BaseController
         if(rows > 0 && createOqcDrafts){
             salesQualityLinkageService.createDrafts(wmProductSales, lines, getUsername());
         }
+        if (rows > 0)
+        {
+            notifyScreen("edit", wmProductSales);
+        }
         return toAjax(rows);
     }
 
@@ -216,7 +242,12 @@ public class WmProductSalesController extends BaseController
             }
             wmProductSalesLineService.deleteBySalesId(salesId);
         }
-        return toAjax(wmProductSalesService.deleteWmProductSalesBySalesIds(salesIds));
+        int rows = wmProductSalesService.deleteWmProductSalesBySalesIds(salesIds);
+        if (rows > 0)
+        {
+            notifyScreen("remove", null);
+        }
+        return toAjax(rows);
     }
 
     /**
@@ -267,6 +298,7 @@ public class WmProductSalesController extends BaseController
                 wmSalesNoticeService.updateWmSalesNotice(notice);
             }
         }
+        notifyScreen("execute", sales);
         return AjaxResult.success();
     }
 
