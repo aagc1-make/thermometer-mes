@@ -193,6 +193,9 @@ services:
       MES_CACHE_MEMCACHED_SERVERS: memcached:11211
       # OPS-03 日志聚合：当前实例只需配置其他两个实例
       MES_LOG_PEERS: http://backend2:8080,http://backend3:8080
+      # GRAPH-00 业务知识图谱（Neo4j HTTP 接口）
+      MES_NEO4J_URL: http://neo4j:7474
+      MES_NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j123456}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     depends_on:

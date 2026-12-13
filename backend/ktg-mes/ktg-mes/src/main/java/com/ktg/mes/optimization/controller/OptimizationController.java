@@ -35,6 +35,7 @@ import com.ktg.mes.optimization.doc.JFreeChartService;
 import com.ktg.mes.optimization.doc.PoiDocumentService;
 import com.ktg.mes.optimization.doc.PoiImportService;
 import com.ktg.mes.optimization.doc.SxssfExportService;
+import com.ktg.mes.optimization.graph.BusinessGraphService;
 import com.ktg.mes.optimization.lock.DistributedJobDemo;
 import com.ktg.mes.optimization.monitor.LogAggregationService;
 import com.ktg.mes.optimization.monitor.LogAnalysisService;
@@ -119,6 +120,9 @@ public class OptimizationController
 
     @Autowired
     private LogAggregationService logAggregationService;
+
+    @Autowired
+    private BusinessGraphService businessGraphService;
 
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
@@ -499,6 +503,56 @@ public class OptimizationController
     public AjaxResult localTopTraces(@RequestParam(value = "top", defaultValue = "10") int top)
     {
         return AjaxResult.success(logAnalysisService.topTraces(top));
+    }
+
+    /**
+     * 图谱状态（GRAPH-00）：是否配置、是否在线、各类节点数量
+     */
+    @ApiOperation("业务知识图谱状态：Neo4j 连通性与节点数量")
+    @GetMapping("/graph/status")
+    public AjaxResult graphStatus()
+    {
+        return AjaxResult.success(businessGraphService.status());
+    }
+
+    /**
+     * 创建图谱约束与索引（GRAPH-00）
+     */
+    @ApiOperation("创建业务图谱唯一约束与索引")
+    @PostMapping("/graph/schema")
+    public AjaxResult graphSchema()
+    {
+        return AjaxResult.success(businessGraphService.ensureSchema());
+    }
+
+    /**
+     * 全量导入业务图谱（GRAPH-01 / GRAPH-04）
+     */
+    @ApiOperation("业务图谱全量导入：订单-工单-批次-物料-质检-发货")
+    @PostMapping("/graph/import")
+    public AjaxResult graphImport()
+    {
+        return AjaxResult.success(businessGraphService.importAll());
+    }
+
+    /**
+     * 图谱总览（GRAPH-03）：nodes / edges，Neo4j 不可用时自动回退 MySQL
+     */
+    @ApiOperation("业务图谱总览：节点与关系（Neo4j 不可用自动回退 MySQL）")
+    @GetMapping("/graph/overview")
+    public AjaxResult graphOverview()
+    {
+        return AjaxResult.success(businessGraphService.overview());
+    }
+
+    /**
+     * 批次全链路查询（GRAPH-01）：批次 → 工单 → 订单 → 质检
+     */
+    @ApiOperation("批次全链路查询：批次/工单/订单/质检")
+    @GetMapping("/graph/batch/{batchCode}")
+    public AjaxResult graphBatch(@PathVariable("batchCode") String batchCode)
+    {
+        return AjaxResult.success(businessGraphService.batchFlow(batchCode));
     }
 
     private List<WmSalesOrder> orders()
