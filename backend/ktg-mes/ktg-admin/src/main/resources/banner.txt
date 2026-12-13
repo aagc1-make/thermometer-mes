@@ -1,5 +1,5 @@
 红外测温枪MES系统
-Application Version: ${ktg.version}
+Application Version: ${ktg-mes.version}
 Spring Boot Version: ${spring-boot.version}
 ////////////////////////////////////////////////////////////////////
 //                          _ooOoo_                               //

@@ -41,7 +41,8 @@ server:
 # 日志配置
 logging:
   level:
-    com.ktg: debug
+    # 必须保持 info：设为 debug 时知识库轮询会每秒刷 MyBatis SQL，日志量暴涨并拖高内存
+    com.ktg: info
     com.ktg.system.mapper.SysUserFaceMapper: warn
     org.springframework: warn
 

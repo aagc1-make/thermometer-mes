@@ -8,5 +8,9 @@
   "logger": { "$resolver": "logger", "field": "name" },
   "traceId": { "$resolver": "mdc", "key": "traceId" },
   "message": { "$resolver": "message", "stringified": true },
-  "exception": { "$resolver": "exception", "field": "stackTrace", "stringified": true }
+  "exception": {
+    "$resolver": "exception",
+    "field": "stackTrace",
+    "stackTrace": { "stringified": true }
+  }
 }
