@@ -212,6 +212,22 @@ mes:
       recovery-checks: ${MES_DB_REPLICA_RECOVERY_CHECKS:2}
       # 检测间隔（毫秒）
       check-interval-ms: ${MES_DB_REPLICA_CHECK_INTERVAL:5000}
+  # 告警通知渠道（OPS-05）：飞书/企业微信自定义机器人 Webhook，超阈值自动触达
+  alert:
+    # 总开关，关闭后只保留手工 /alert/test 联调
+    enabled: ${MES_ALERT_ENABLED:true}
+    # Webhook 地址；留空时告警降级为 WARN 日志
+    webhook: ${MES_ALERT_WEBHOOK:}
+    # 同类告警冷却秒数（三实例共享 Redis 键，避免重复打扰）
+    cooldown-seconds: ${MES_ALERT_COOLDOWN:300}
+    # 从库延迟告警阈值（秒）
+    replica-delay-seconds: ${MES_ALERT_REPLICA_DELAY:2}
+    # 慢 SQL 告警阈值（毫秒）与条数阈值
+    slow-sql-ms: ${MES_ALERT_SLOW_SQL_MS:1000}
+    slow-sql-count: ${MES_ALERT_SLOW_SQL_COUNT:1}
+    # 巡检间隔与首次延迟（毫秒）
+    check-interval-ms: ${MES_ALERT_CHECK_INTERVAL:30000}
+    initial-delay-ms: ${MES_ALERT_INITIAL_DELAY:20000}
   # 日志分析（OPS-03）：本地日志目录 + 其他实例内网地址（逗号分隔）
   log:
     analysis:

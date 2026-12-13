@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 51 项、部分完成 2 项、待开发 10 项（截至 2026-12-13，Batch17 后；已按任务表逐行复核）。
+**当前状态汇总**：已完成 53 项、部分完成 2 项、待开发 8 项（截至 2026-12-13，Batch18 后；已按任务表逐行复核）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -133,8 +133,8 @@
 | OPS-01 | 运维 | 基础监控接入 | P1 | 阶段2 | Actuator + Prometheus + Grafana。 | 展示 JVM、QPS、Druid 连接池状态。 | BASE-01 | | 已完成 | 离线仓库无 actuator/micrometer，改用 JDK MXBean + 自建采集：`GET /mes/optimization/metrics`（Prometheus 文本，JVM 堆/线程/GC/uptime、`mes_http_qps_10s`、Druid active/idle/wait/connect/error）与 `/monitor/metrics`（JSON）；实测 20 次订单查询后 `totalRequests=22`、`qpsLast10s=2`、`topPaths` 统计订单列表 20 次，Druid 主库/两从库 3 个池全部上报；见 Batch12 |
 | OPS-02 | 运维 | 慢 SQL 与延迟告警 | P1 | 阶段2 | 拦截 >1s 慢 SQL 展示 Top10；延迟告警。 | 面板高亮展示；记录慢日志。 | OPS-01 | | 已完成 | Druid StatFilter `slow-sql-millis=1000` + `log-slow-sql=true`；`GET /monitor/slow-sql?top=10` 返回 `thresholdMs=1000,totalSql=29,slowSqlCount=1`，Top1 为 `SELECT SLEEP(?)` 1201ms（由 `POST /monitor/slow-sql/probe?seconds=1.2` 现场采样），同时 `sys-error.log` 写入 `slow sql 1201 millis`；见 Batch12 |
 | OPS-03 | 运维 | 日志分析平台 | P1 | 阶段3 | 按 traceId/接口/错误码检索，输出 TopN。 | 快速定位错误及慢请求。 | COMP-01 | | 已完成 | `LogAnalysisService` 读 `sys-info.log/sys-error.log` 尾部 2MB；`LogAggregationService` 经 `MES_LOG_PEERS` 内网拉取另外两个实例的 `/monitor/logs/local-search`，合并后返回；实测 18000 请求 `/monitor/logs/search?traceId=0ba19dd7d62d4996` 命中 1 行，`instances` 显示 local + backend + backend2 三实例均 UP（共扫描 391 行）；`/monitor/logs/top?type=traceId` 输出 traceId 排行，`type=error` 输出错误 TopN；见 Batch12 |
-| OPS-04 | 运维 | 瓶颈分析与优化报告 | P1 | 阶段4 | 压测前后对比，JVM/慢 SQL/火焰图分析报告。 | 输出正式文档，包含优化结论。 | LB-06 | | 待开发 | 正式产出见 DOC-03 |
-| OPS-05 | 运维 | 告警通知渠道 | P1 | 阶段3 | 对接飞书/邮件 Webhook，超阈值自动触达。 | 制造告警可收到飞书/邮件通知。 | OPS-02 | | 待开发 | |
+| OPS-04 | 运维 | 瓶颈分析与优化报告 | P1 | 阶段4 | 压测前后对比，JVM/慢 SQL/火焰图分析报告。 | 输出正式文档，包含优化结论。 | LB-06 | | 已完成 | `OPS-04-瓶颈分析与优化报告-V1.0.md`：整站 P95 56.32→28.56ms（-49.3%）、TPS 243.82→337.36（+38.4%）、设备列表 P95 -82.6%、首屏 gzip -67.7%；含四层瓶颈定位（接口/SQL/JVM/链路）、优化措施表、运行态 JVM+Druid 抽样与遗留建议；见 Batch18 |
+| OPS-05 | 运维 | 告警通知渠道 | P1 | 阶段3 | 对接飞书/邮件 Webhook，超阈值自动触达。 | 制造告警可收到飞书/邮件通知。 | OPS-02 | | 已完成 | `AlertNotifyService` + `GET /alert/status`、`POST /alert/test`、`POST /alert/check`；飞书文本 Webhook + Redis 冷却键三实例去重；实测测试通知 200（51ms）、慢 SQL 1203ms 触发 P2、停 slave1 SQL 线程触发 P1、冷却期内不重复、从库恢复后自动退出；未配 Webhook 时降级 WARN 日志；见 Batch18 |
 | QA-01 | 测试 | 核心链路测试回归 | P1 | 阶段3 | 针对 P0/P1 功能编写用例并回归。 | 通过率 100%，无阻断级缺陷；**P0 未全部完成时不得判定为通过**。 | 全部 P0 | | 待开发 | AC 强化（v1.2） |
 | QA-02 | 测试 | 既有业务回归 | P1 | 阶段3 | 专项回归：AI 助手、人脸登录、知识库/RAG（不含小程序）。 | 核心既有功能不受新架构影响。 | QA-01 | | 待开发 | 已有 231 项单测基线可直接复用 |
 | DOC-01 | 交付 | 压测与性能对比报告 | P1 | 阶段4 | 整理改造前后的 TPS/P50/P95/P99/错误率，逐项标注优化点与提升幅度。 | 每项 P0 优化都有“改造前 → 改造后”成对数据；结论可复现。 | BASE-05 | | 待开发 | **新增（v1.2）**，改造前数据已由 BASE-05 固化 |

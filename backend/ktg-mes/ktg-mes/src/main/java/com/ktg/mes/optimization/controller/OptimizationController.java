@@ -23,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.common.degrade.DegradeSwitch;
+import com.ktg.mes.optimization.alert.AlertNotifyService;
 import com.ktg.mes.optimization.cache.CacheDashboardService;
 import com.ktg.mes.optimization.degrade.DegradeCoordinator;
 import com.ktg.mes.optimization.async.AsyncTaskRegistry;
@@ -131,6 +132,9 @@ public class OptimizationController
 
     @Autowired
     private GraphIncrementalSyncService graphIncrementalSyncService;
+
+    @Autowired
+    private AlertNotifyService alertNotifyService;
 
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
@@ -477,6 +481,38 @@ public class OptimizationController
     public AjaxResult slowSqlProbe(@RequestParam(value = "seconds", defaultValue = "1.2") double seconds)
     {
         return AjaxResult.success(slowSqlService.probe(seconds));
+    }
+
+    /**
+     * 告警通道状态（OPS-05）：Webhook 配置、阈值、发送/抑制统计与最近告警
+     */
+    @ApiOperation("告警通知状态：Webhook 配置/阈值/发送统计/最近告警")
+    @GetMapping("/alert/status")
+    public AjaxResult alertStatus()
+    {
+        return AjaxResult.success(alertNotifyService.status());
+    }
+
+    /**
+     * 告警通道联调（OPS-05）：向 Webhook 发送测试通知，可传 url 指向本地回显服务
+     */
+    @ApiOperation("告警联调：向 Webhook 发送测试通知（可传 url 演练）")
+    @PostMapping("/alert/test")
+    public AjaxResult alertTest(@RequestParam(value = "url", required = false) String url,
+            @RequestParam(value = "title", required = false) String title,
+            @RequestParam(value = "content", required = false) String content)
+    {
+        return AjaxResult.success(alertNotifyService.test(url, title, content));
+    }
+
+    /**
+     * 立即执行告警巡检（OPS-05）：从库延迟 + 慢 SQL 阈值判定并触达
+     */
+    @ApiOperation("立即执行告警巡检：从库延迟 + 慢 SQL 阈值判定并触达")
+    @PostMapping("/alert/check")
+    public AjaxResult alertCheck()
+    {
+        return AjaxResult.success(alertNotifyService.checkNow());
     }
 
     /**
