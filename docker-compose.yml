@@ -176,14 +176,14 @@ services:
     restart: unless-stopped
     environment: &backend-env
       TZ: Asia/Shanghai
-      # 主库（写）
-      MES_DB_URL: jdbc:mysql://mysql-master:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+      # 主库（写）；connectTimeout/socketTimeout 保证主库故障时写请求快速失败（DB-04 演练）
+      MES_DB_URL: jdbc:mysql://mysql-master:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8&connectTimeout=3000&socketTimeout=30000
       MES_DB_USER: root
       MES_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
       # 从库分组（读，轮询两个节点）
       MES_DB_SLAVE_ENABLED: "true"
-      MES_DB_SLAVE1_URL: jdbc:mysql://mysql-slave1:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
-      MES_DB_SLAVE2_URL: jdbc:mysql://mysql-slave2:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8
+      MES_DB_SLAVE1_URL: jdbc:mysql://mysql-slave1:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8&connectTimeout=3000&socketTimeout=30000
+      MES_DB_SLAVE2_URL: jdbc:mysql://mysql-slave2:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8&connectTimeout=3000&socketTimeout=30000
       # Flyway 版本化迁移
       MES_FLYWAY_ENABLED: "true"
       # Redis（覆盖 application.yml 中的 127.0.0.1）

@@ -27,6 +27,7 @@ import com.ktg.mes.optimization.cache.CacheDashboardService;
 import com.ktg.mes.optimization.degrade.DegradeCoordinator;
 import com.ktg.mes.optimization.async.AsyncTaskRegistry;
 import com.ktg.mes.optimization.async.OrderAsyncTaskService;
+import com.ktg.mes.optimization.db.DbFailoverProbeService;
 import com.ktg.mes.optimization.db.DbRoutingProbeService;
 import com.ktg.mes.optimization.db.ReplicaDelayMonitor;
 import com.ktg.mes.optimization.diag.EnvSelfCheckService;
@@ -90,6 +91,9 @@ public class OptimizationController
 
     @Autowired
     private ReplicaDelayMonitor replicaDelayMonitor;
+
+    @Autowired
+    private DbFailoverProbeService dbFailoverProbeService;
 
     @Autowired
     private CacheDashboardService cacheDashboardService;
@@ -230,6 +234,27 @@ public class OptimizationController
     public AjaxResult replicaCheck()
     {
         return AjaxResult.success(replicaDelayMonitor.check());
+    }
+
+    /**
+     * 主库写探针（DB-04）：主库可用时写入成功并回显半同步状态；
+     * 主库宕机时返回明确中文提示，不抛堆栈
+     */
+    @ApiOperation("主库写探针：写入 mes_db_write_probe 验证主库可写/半同步状态")
+    @PostMapping("/db/write-probe")
+    public AjaxResult dbWriteProbe(@RequestParam(value = "source", required = false) String source)
+    {
+        return AjaxResult.success(dbFailoverProbeService.writeProbe(source));
+    }
+
+    /**
+     * 主从故障演练状态（DB-04）：主库连通性 + 半同步状态 + 从库健康 + 最近写探针
+     */
+    @ApiOperation("主从故障演练状态：主库连通/半同步状态/从库健康/最近写探针")
+    @GetMapping("/db/failover/status")
+    public AjaxResult dbFailoverStatus()
+    {
+        return AjaxResult.success(dbFailoverProbeService.status());
     }
 
     /**

@@ -25,7 +25,8 @@ spring:
       initialSize: 5
       minIdle: 10
       maxActive: 20
-      maxWait: 60000
+      # 等待连接上限 5s（DB-04）：主库宕机时写请求快速失败并返回明确提示，避免阻塞 60s 被 Nginx 读超时打断成 504
+      maxWait: 5000
       timeBetweenEvictionRunsMillis: 60000
       minEvictableIdleTimeMillis: 300000
       maxEvictableIdleTimeMillis: 900000

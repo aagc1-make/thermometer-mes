@@ -47,6 +47,11 @@ public class ReplicaDelayMonitor
     @Qualifier("slave2DataSource")
     private DataSource slave2DataSource;
 
+    /** 主库连接池，用于主库可达性探测（DB-04：主库宕机时从库进入只读降级） */
+    @Autowired(required = false)
+    @Qualifier("masterDataSource")
+    private DataSource masterDataSource;
+
     /** 摘除阈值：延迟超过该秒数即判定从库不可读（默认 2 秒） */
     @Value("${mes.db.replica.max-delay-seconds:2}")
     private long maxDelaySeconds;
@@ -80,9 +85,44 @@ public class ReplicaDelayMonitor
      */
     public Map<String, Object> check()
     {
+        checkMaster();
         checkNode(ReplicaHealth.SLAVE1, slave1DataSource);
         checkNode(ReplicaHealth.SLAVE2, slave2DataSource);
         return snapshot();
+    }
+
+    /**
+     * 主库可达性探测（DB-04）：主库不可达时标记降级，从库不再因 IO 线程中断被整体摘除，
+     * 而是保留 SQL 线程正常的节点继续提供只读查询。
+     */
+    private void checkMaster()
+    {
+        if (masterDataSource == null)
+        {
+            return;
+        }
+        boolean up;
+        try (Connection connection = masterDataSource.getConnection())
+        {
+            up = connection.isValid(2);
+        }
+        catch (Exception e)
+        {
+            up = false;
+        }
+        boolean previous = !ReplicaHealth.isMasterDown();
+        ReplicaHealth.markMasterDown(!up);
+        if (previous != up)
+        {
+            if (up)
+            {
+                log.info("[db] 主库已恢复可达，从库退出只读降级模式");
+            }
+            else
+            {
+                log.warn("[db] 主库不可达，读请求降级为从库只读（写请求将失败并返回明确提示）");
+            }
+        }
     }
 
     private void checkNode(String node, DataSource dataSource)
@@ -105,7 +145,9 @@ public class ReplicaDelayMonitor
             String ioRunning = firstString(rs, "Replica_IO_Running", "Slave_IO_Running");
             String sqlRunning = firstString(rs, "Replica_SQL_Running", "Slave_SQL_Running");
             String lastError = firstString(rs, "Last_Error");
-            boolean running = "Yes".equalsIgnoreCase(ioRunning) && "Yes".equalsIgnoreCase(sqlRunning);
+            boolean ioOk = "Yes".equalsIgnoreCase(ioRunning);
+            boolean sqlOk = "Yes".equalsIgnoreCase(sqlRunning);
+            boolean running = ioOk && sqlOk;
             if (delay < 0L)
             {
                 // 刚启动时延迟可能短暂为 NULL，复制线程正常则按 0 处理，避免误摘除
@@ -115,28 +157,28 @@ public class ReplicaDelayMonitor
                     + (lastError == null || lastError.isEmpty() ? "" : ", error=" + lastError);
             if (!running)
             {
-                apply(node, false, delay, "复制线程停止：" + detail);
+                apply(node, false, delay, "复制线程停止：" + detail, ioOk, sqlOk);
                 return;
             }
             if (delay > maxDelaySeconds)
             {
-                apply(node, false, delay, "复制延迟 " + delay + "s 超过阈值 " + maxDelaySeconds + "s");
+                apply(node, false, delay, "复制延迟 " + delay + "s 超过阈值 " + maxDelaySeconds + "s", ioOk, sqlOk);
                 return;
             }
             if (delay <= recoveryDelaySeconds)
             {
-                apply(node, true, delay, detail);
+                apply(node, true, delay, detail, ioOk, sqlOk);
             }
             else
             {
                 // 处于恢复阈值与摘除阈值之间：保持当前状态，避免抖动
                 boolean current = ReplicaHealth.isHealthy(node);
-                ReplicaHealth.mark(node, current, delay, "延迟 " + delay + "s（滞回区间，维持当前状态）");
+                ReplicaHealth.mark(node, current, delay, "延迟 " + delay + "s（滞回区间，维持当前状态）", ioOk, sqlOk);
             }
         }
         catch (Exception e)
         {
-            apply(node, false, -1L, "检测失败：" + e.getMessage());
+            apply(node, false, -1L, "检测失败：" + e.getMessage(), false, false);
         }
     }
 
@@ -145,11 +187,17 @@ public class ReplicaDelayMonitor
      */
     private void apply(String node, boolean healthy, long delaySeconds, String detail)
     {
+        apply(node, healthy, delaySeconds, detail, true, true);
+    }
+
+    private void apply(String node, boolean healthy, long delaySeconds, String detail,
+            boolean ioThreadRunning, boolean sqlThreadRunning)
+    {
         if (!healthy)
         {
             healthyStreak.remove(node);
             logTransition(node, false, delaySeconds, detail);
-            ReplicaHealth.mark(node, false, delaySeconds, detail);
+            ReplicaHealth.mark(node, false, delaySeconds, detail, ioThreadRunning, sqlThreadRunning);
             return;
         }
         // 一直健康的节点直接刷新延迟，无需进入恢复观察
@@ -157,7 +205,7 @@ public class ReplicaDelayMonitor
         {
             healthyStreak.remove(node);
             logTransition(node, true, delaySeconds, detail);
-            ReplicaHealth.mark(node, true, delaySeconds, detail);
+            ReplicaHealth.mark(node, true, delaySeconds, detail, ioThreadRunning, sqlThreadRunning);
             return;
         }
         // 摘除后恢复：连续健康达到 recoveryChecks 次才重新加入（滞回）
@@ -166,12 +214,13 @@ public class ReplicaDelayMonitor
         {
             healthyStreak.remove(node);
             logTransition(node, true, delaySeconds, detail);
-            ReplicaHealth.mark(node, true, delaySeconds, detail);
+            ReplicaHealth.mark(node, true, delaySeconds, detail, ioThreadRunning, sqlThreadRunning);
         }
         else
         {
             // 恢复观察期内仍保持摘除状态
-            ReplicaHealth.mark(node, false, delaySeconds, detail + "（恢复观察 " + streak + "/" + recoveryChecks + "）");
+            ReplicaHealth.mark(node, false, delaySeconds, detail + "（恢复观察 " + streak + "/" + recoveryChecks + "）",
+                    ioThreadRunning, sqlThreadRunning);
         }
     }
 
@@ -197,9 +246,21 @@ public class ReplicaDelayMonitor
     public Map<String, Object> snapshot()
     {
         Map<String, Object> data = new LinkedHashMap<>();
+        boolean masterDown = ReplicaHealth.isMasterDown();
+        boolean allDown = ReplicaHealth.allDown();
         data.put("nodes", ReplicaHealth.snapshot());
-        data.put("allDown", ReplicaHealth.allDown());
-        data.put("routing", ReplicaHealth.allDown() ? "MASTER(从库全部不可用，已回退主库)" : "SLAVE(健康从库轮询)");
+        data.put("allDown", allDown);
+        data.put("masterDown", masterDown);
+        data.put("readOnlyDegrade", masterDown);
+        if (masterDown)
+        {
+            data.put("routing", allDown ? "MASTER(主库不可达且从库不可读，读写均不可用)"
+                    : "SLAVE(主库不可达，已降级为从库只读)");
+        }
+        else
+        {
+            data.put("routing", allDown ? "MASTER(从库全部不可用，已回退主库)" : "SLAVE(健康从库轮询)");
+        }
         data.put("maxDelaySeconds", maxDelaySeconds);
         data.put("recoveryDelaySeconds", recoveryDelaySeconds);
         data.put("recoveryChecks", recoveryChecks);
