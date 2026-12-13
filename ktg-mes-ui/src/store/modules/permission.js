@@ -143,22 +143,30 @@ export function filterDynamicRoutes(routes) {
   return res
 }
 
+// 页面注册表：显式绑定到 src/views 目录。
+// 不能用 import(`@/views/${v}.vue`) 这种变量写法——开发模式下 babel 的
+// dynamic-import-node 会把它降级成 require(变量)，webpack 推断不出目录，
+// 上下文会被绑到本文件所在目录（src/store/modules），导致所有菜单页面 404。
+const viewContext = require.context('@/views', true, /\.vue$/)
+
 export const loadView = (view) => {
   // 菜单里的 component 有两种写法：`mes/qc/iqc/index` 和 `mes/qc/batchtrace/index.vue`（带后缀），
-  // 统一归一化后再按需加载。
-  // UI-04：这里必须用 import() 动态导入（异步上下文），webpack 才会按页面拆 chunk；
-  // 早期用 require.context 先探测文件再 require，会把全部 views 同步打进首屏 app chunk。
+  // 统一归一化后再按注册表取组件。
   const v = String(view || '')
     .replace(/^\/+/, '')
     .replace(/\.vue$/i, '')
-
-  return () => import(/* webpackChunkName: "view-[request]" */ `@/views/${v}.vue`)
-    .catch(() => import(/* webpackChunkName: "view-[request]" */ `@/views/${v}/index.vue`))
-    .catch(() => {
-      // 防御：组件文件不存在时回退到 404，避免整次导航失败（如 iot/model/index）
-      console.warn(`[router] 组件不存在，已回退到 404：@/views/${v}`)
-      return import('@/views/error/404')
-    })
+  const keys = viewContext.keys()
+  let key = `./${v}.vue`
+  if (keys.indexOf(key) === -1) key = `./${v}/index.vue`
+  if (keys.indexOf(key) === -1) {
+    // 防御：组件文件不存在时回退到 404，避免整次导航失败（如 iot/model/index）
+    console.warn(`[router] 组件不存在，已回退到 404：@/views/${v}`)
+    key = './error/404.vue'
+  }
+  return () => {
+    const mod = viewContext(key)
+    return Promise.resolve(mod && mod.default ? mod.default : mod)
+  }
 }
 
 export default permission
