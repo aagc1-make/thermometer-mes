@@ -56,7 +56,7 @@
 | B24-08 | 日志脱敏（文本+JSON） | `password/token` 输出为 `***` | 启动自检行：文本 `password=*** token=***`；JSON 同条消息同样 `password=*** token=***` | 通过 |
 | B24-09 | 跨实例一致 | 三实例均启用 Log4j2 | `ktg-mes-backend`、`ktg-mes-backend2`、`ktg-mes-backend3` 均生成 `sys-info/sys-error/sys-json/sys-user` 四个文件，backend2 的 JSON 同样含 `traceId=batch24trace0004` | 通过 |
 | B24-10 | 业务无回归 | 关键接口 200 | `/mes/dv/machinery/list` code=200 total=5；`/mes/optimization/env/check` code=200；三实例 healthy | 通过 |
-| B24-11 | 单元测试 | 离线测试全绿 | `mvn -o -pl ktg-admin -am test`：**231 项通过 / 0 失败 / 1 跳过** | 通过 |
+| B24-11 | 单元测试 | 离线测试无回归 | `mvn -o -pl ktg-admin -am test`：**237 项、236 通过、0 失败、1 跳过**（ktg-system 6 + ktg-mes 231，跳过项为 `MesKnowledgeGraphStoreTest` 既有环境依赖用例） | 通过 |
 | B24-12 | 按天滚动与 60 天保留 | 配置生效 | `TimeBasedTriggeringPolicy` + `filePattern=*.%d{yyyy-MM-dd}.log` + `Delete IfLastModified age="60d"`；跨日滚动需跨天验证，本次以配置与文件命名规则取证 | 通过（配置级） |
 
 ## 4. 关键输出
