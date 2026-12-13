@@ -63,11 +63,11 @@ public class DvMachineryController extends BaseController
     }
 
     /**
-     * 失效设备台账列表缓存
+     * 失效设备台账列表缓存（CACHE-03：事务提交后双删，500ms 后补偿删除一次）
      */
     private void evictListCache()
     {
-        mesCacheManager.clear(CACHE_NAME);
+        mesCacheManager.clearAfterCommit(CACHE_NAME);
     }
 
     /**

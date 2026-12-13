@@ -68,8 +68,7 @@ public class SysDictDataServiceImpl implements ISysDictDataService
         {
             SysDictData data = selectDictDataById(dictCode);
             dictDataMapper.deleteDictDataById(dictCode);
-            List<SysDictData> dictDatas = dictDataMapper.selectDictDataByType(data.getDictType());
-            DictUtils.setDictCache(data.getDictType(), dictDatas);
+            DictUtils.removeDictCache(data.getDictType());
         }
     }
 
@@ -85,8 +84,7 @@ public class SysDictDataServiceImpl implements ISysDictDataService
         int row = dictDataMapper.insertDictData(data);
         if (row > 0)
         {
-            List<SysDictData> dictDatas = dictDataMapper.selectDictDataByType(data.getDictType());
-            DictUtils.setDictCache(data.getDictType(), dictDatas);
+            DictUtils.removeDictCache(data.getDictType());
         }
         return row;
     }
@@ -103,8 +101,7 @@ public class SysDictDataServiceImpl implements ISysDictDataService
         int row = dictDataMapper.updateDictData(data);
         if (row > 0)
         {
-            List<SysDictData> dictDatas = dictDataMapper.selectDictDataByType(data.getDictType());
-            DictUtils.setDictCache(data.getDictType(), dictDatas);
+            DictUtils.removeDictCache(data.getDictType());
         }
         return row;
     }

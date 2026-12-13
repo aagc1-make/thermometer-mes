@@ -11,7 +11,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Supplier;
 
@@ -22,6 +25,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.DigestUtils;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -84,9 +89,18 @@ public class MesCacheManager
     /** 记录写入过 Memcached 的键，便于按缓存名批量失效 */
     private final ConcurrentMap<String, Set<String>> memcachedKeys = new ConcurrentHashMap<>();
 
+    /** 双删补偿线程（CACHE-03），守护线程，不阻塞应用退出 */
+    private ScheduledExecutorService doubleDeleteScheduler;
+
     @PostConstruct
     public void init()
     {
+        final AtomicInteger seq = new AtomicInteger();
+        doubleDeleteScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "mes-cache-double-delete-" + seq.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
         l1 = Caffeine.newBuilder()
                 .maximumSize(properties.getL1MaxSize())
                 .recordStats()
@@ -158,6 +172,10 @@ public class MesCacheManager
     @PreDestroy
     public void destroy()
     {
+        if (doubleDeleteScheduler != null)
+        {
+            doubleDeleteScheduler.shutdownNow();
+        }
         if (memcached != null)
         {
             memcached.shutdown();
@@ -349,6 +367,87 @@ public class MesCacheManager
             }
         }
         log.info("[cache] 缓存已清理 cache={}", cacheName);
+    }
+
+    // ==================== CACHE-03 双删一致性 ====================
+
+    /**
+     * 事务提交后对单个键执行双删（CACHE-03）：提交后立即删除 L1+L2，再延迟补偿删除一次。
+     *
+     * <p>延迟删除用于清理“先读后写”并发窗口内被其他请求回填的旧值；
+     * 无事务上下文时（如自动提交）等价于立即双删。</p>
+     *
+     * @param cacheName 缓存名
+     * @param key       业务键
+     */
+    public void evictAfterCommit(String cacheName, String key)
+    {
+        runAfterCommit(() -> doubleDelete(cacheName, key));
+    }
+
+    /**
+     * 事务提交后按缓存名执行双删（CACHE-03），用于列表类缓存整体失效。
+     *
+     * @param cacheName 缓存名
+     */
+    public void clearAfterCommit(String cacheName)
+    {
+        runAfterCommit(() -> doubleClear(cacheName));
+    }
+
+    private void runAfterCommit(Runnable action)
+    {
+        if (!properties.isEnabled())
+        {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive())
+        {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization()
+            {
+                @Override
+                public void afterCommit()
+                {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
+    }
+
+    private void doubleDelete(String cacheName, String key)
+    {
+        evict(cacheName, key);
+        log.info("[cache] 双删 cache={} key={} 第1次（提交后立即删除 L1+L2）", cacheName, key);
+        scheduleSecondDelete(cacheName, key, false);
+    }
+
+    private void doubleClear(String cacheName)
+    {
+        clear(cacheName);
+        log.info("[cache] 双删 cache={} key=* 第1次（提交后立即清理 L1+L2）", cacheName);
+        scheduleSecondDelete(cacheName, "*", true);
+    }
+
+    private void scheduleSecondDelete(String cacheName, String key, boolean clearAll)
+    {
+        long delay = properties.getDoubleDeleteDelayMs();
+        if (doubleDeleteScheduler == null || delay <= 0)
+        {
+            return;
+        }
+        doubleDeleteScheduler.schedule(() -> {
+            if (clearAll)
+            {
+                clear(cacheName);
+            }
+            else
+            {
+                evict(cacheName, key);
+            }
+            log.info("[cache] 双删 cache={} key={} 第2次（延迟 {}ms 补偿删除）", cacheName, key, delay);
+        }, delay, TimeUnit.MILLISECONDS);
     }
 
     /**

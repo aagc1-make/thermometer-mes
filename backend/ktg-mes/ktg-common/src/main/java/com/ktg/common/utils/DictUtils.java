@@ -157,21 +157,21 @@ public class DictUtils
     }
 
     /**
-     * 删除指定字典缓存
+     * 删除指定字典缓存（CACHE-03：事务提交后双删，500ms 后补偿删除一次）
      * 
      * @param key 字典键
      */
     public static void removeDictCache(String key)
     {
-        SpringUtils.getBean(MesCacheManager.class).evict(CACHE_NAME, key);
+        SpringUtils.getBean(MesCacheManager.class).evictAfterCommit(CACHE_NAME, key);
     }
 
     /**
-     * 清空字典缓存
+     * 清空字典缓存（CACHE-03：事务提交后双删）
      */
     public static void clearDictCache()
     {
-        SpringUtils.getBean(MesCacheManager.class).clear(CACHE_NAME);
+        SpringUtils.getBean(MesCacheManager.class).clearAfterCommit(CACHE_NAME);
     }
 
     /**

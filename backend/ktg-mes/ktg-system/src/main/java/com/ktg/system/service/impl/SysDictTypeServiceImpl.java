@@ -195,8 +195,11 @@ public class SysDictTypeServiceImpl implements ISysDictTypeService
         int row = dictTypeMapper.updateDictType(dict);
         if (row > 0)
         {
-            List<SysDictData> dictDatas = dictDataMapper.selectDictDataByType(dict.getDictType());
-            DictUtils.setDictCache(dict.getDictType(), dictDatas);
+            DictUtils.removeDictCache(oldDict.getDictType());
+            if (!oldDict.getDictType().equals(dict.getDictType()))
+            {
+                DictUtils.removeDictCache(dict.getDictType());
+            }
         }
         return row;
     }

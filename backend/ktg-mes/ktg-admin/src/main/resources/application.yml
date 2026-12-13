@@ -184,6 +184,8 @@ mes:
     memcached-op-timeout-ms: 300
     # 底层不可用后的冷却时间（毫秒）
     provider-retry-ms: 30000
+    # 一致性双删：事务提交后第二次删除的延迟（毫秒，CACHE-03）
+    double-delete-delay-ms: 500
   # 优化功能：异步任务线程池
   async:
     core-pool-size: 4

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
  *     memcached-enabled: true       # L2 是否使用 Memcached（CACHE-00）
  *     memcached-servers: 127.0.0.1:11211
  *     memcached-op-timeout-ms: 300  # 单次操作超时，超时即判定不可用并降级
+ *     double-delete-delay-ms: 500   # 双删补偿延迟（CACHE-03）
  * </pre>
  *
  * @author ktg
@@ -43,6 +44,9 @@ public class MesCacheProperties
 
     /** 底层存储不可用后的冷却时间（毫秒），冷却期内直接跳过该层 */
     private long providerRetryMs = 30000L;
+
+    /** 双删补偿延迟（毫秒），事务提交后第二次删除的等待时间（CACHE-03） */
+    private long doubleDeleteDelayMs = 500L;
 
     public boolean isEnabled()
     {
@@ -112,5 +116,15 @@ public class MesCacheProperties
     public void setProviderRetryMs(long providerRetryMs)
     {
         this.providerRetryMs = providerRetryMs;
+    }
+
+    public long getDoubleDeleteDelayMs()
+    {
+        return doubleDeleteDelayMs;
+    }
+
+    public void setDoubleDeleteDelayMs(long doubleDeleteDelayMs)
+    {
+        this.doubleDeleteDelayMs = doubleDeleteDelayMs;
     }
 }
