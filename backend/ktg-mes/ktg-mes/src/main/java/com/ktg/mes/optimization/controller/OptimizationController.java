@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.core.domain.AjaxResult;
@@ -29,8 +30,11 @@ import com.ktg.mes.optimization.async.OrderAsyncTaskService;
 import com.ktg.mes.optimization.db.DbRoutingProbeService;
 import com.ktg.mes.optimization.db.ReplicaDelayMonitor;
 import com.ktg.mes.optimization.diag.EnvSelfCheckService;
+import com.ktg.mes.optimization.doc.AsyncExportService;
 import com.ktg.mes.optimization.doc.JFreeChartService;
 import com.ktg.mes.optimization.doc.PoiDocumentService;
+import com.ktg.mes.optimization.doc.PoiImportService;
+import com.ktg.mes.optimization.doc.SxssfExportService;
 import com.ktg.mes.optimization.lock.DistributedJobDemo;
 import com.ktg.mes.optimization.screen.ScreenRegionService;
 import com.ktg.mes.optimization.screen.ScreenSummaryService;
@@ -90,6 +94,15 @@ public class OptimizationController
 
     @Autowired
     private DistributedJobDemo distributedJobDemo;
+
+    @Autowired
+    private SxssfExportService sxssfExportService;
+
+    @Autowired
+    private PoiImportService poiImportService;
+
+    @Autowired
+    private AsyncExportService asyncExportService;
 
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
@@ -242,6 +255,116 @@ public class OptimizationController
         byte[] data = poiDocumentService.buildOrderPpt(orders());
         return download(data, "orders.pptx",
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    }
+
+    /**
+     * SXSSF 流式导出（COMP-02）：10 万行 xlsx 下载，响应头回显行数与耗时便于留痕
+     */
+    @ApiOperation("SXSSF 流式导出：10 万行 xlsx 下载（响应头带回行数/耗时）")
+    @GetMapping("/export/sxssf")
+    public ResponseEntity<byte[]> exportSxssf(@RequestParam(value = "rows", defaultValue = "100000") int rows)
+    {
+        long start = System.currentTimeMillis();
+        byte[] data = sxssfExportService.exportOrders(rows, null);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+        headers.setContentDispositionFormData("attachment", "orders-sxssf.xlsx");
+        headers.add("X-Export-Rows", String.valueOf(Math.min(rows, SxssfExportService.MAX_ROWS)));
+        headers.add("X-Export-Elapsed-Ms", String.valueOf(System.currentTimeMillis() - start));
+        return new ResponseEntity<>(data, headers, HttpStatus.OK);
+    }
+
+    /**
+     * SXSSF 导出压测（COMP-02）：返回耗时、文件大小、堆内存变化
+     */
+    @ApiOperation("SXSSF 导出压测：耗时/文件大小/堆内存变化")
+    @GetMapping("/export/sxssf/benchmark")
+    public AjaxResult exportSxssfBenchmark(@RequestParam(value = "rows", defaultValue = "100000") int rows)
+    {
+        return AjaxResult.success(sxssfExportService.benchmark(rows));
+    }
+
+    /**
+     * 提交大文件异步导出任务（COMP-07）
+     */
+    @ApiOperation("提交大文件异步导出任务，返回 taskId 供前端轮询")
+    @PostMapping("/export/async")
+    public AjaxResult submitAsyncExport(@RequestParam(value = "rows", defaultValue = "100000") int rows)
+    {
+        String taskId = asyncExportService.submit(rows);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("taskId", taskId);
+        data.put("rows", Math.min(rows, SxssfExportService.MAX_ROWS));
+        return AjaxResult.success(data);
+    }
+
+    /**
+     * 轮询异步导出进度（COMP-07）
+     */
+    @ApiOperation("查询异步导出进度与文件就绪状态")
+    @GetMapping("/export/async/{taskId}")
+    public AjaxResult asyncExportStatus(@PathVariable("taskId") String taskId)
+    {
+        Map<String, Object> task = asyncExportService.status(taskId);
+        return task == null ? AjaxResult.error("任务不存在") : AjaxResult.success(task);
+    }
+
+    /**
+     * 下载异步导出结果（COMP-07）
+     */
+    @ApiOperation("下载异步导出结果文件")
+    @GetMapping("/export/async/{taskId}/download")
+    public ResponseEntity<byte[]> downloadAsyncExport(@PathVariable("taskId") String taskId)
+    {
+        byte[] data = asyncExportService.download(taskId);
+        if (data == null)
+        {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        return download(data, taskId + ".xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    /**
+     * 下载订单导入模板（COMP-05）
+     */
+    @ApiOperation("下载订单导入模板（仅表头）")
+    @GetMapping("/import/template")
+    public ResponseEntity<byte[]> importTemplate()
+    {
+        return download(poiImportService.buildTemplate(), "order-import-template.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    /**
+     * 导入订单（COMP-05）：合法行入库，错误行生成可下载的错误报告
+     */
+    @ApiOperation("导入订单：合法行入库，错误行回写错误报告")
+    @PostMapping("/import/orders")
+    public AjaxResult importOrders(@RequestParam("file") MultipartFile file)
+    {
+        if (file == null || file.isEmpty())
+        {
+            return AjaxResult.error("请上传 Excel 文件");
+        }
+        return AjaxResult.success(poiImportService.importOrders(file));
+    }
+
+    /**
+     * 下载导入错误报告（COMP-05）
+     */
+    @ApiOperation("下载导入错误报告")
+    @GetMapping("/import/error-report/{reportId}")
+    public ResponseEntity<byte[]> downloadErrorReport(@PathVariable("reportId") String reportId)
+    {
+        byte[] data = poiImportService.loadErrorReport(reportId);
+        if (data == null)
+        {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        return download(data, "import-error-report.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     }
 
     @ApiOperation("订单金额图表（JFreeChart）")
