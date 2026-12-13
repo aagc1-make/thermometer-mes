@@ -31,14 +31,19 @@ import com.ktg.mes.optimization.db.ReplicaDelayMonitor;
 import com.ktg.mes.optimization.diag.EnvSelfCheckService;
 import com.ktg.mes.optimization.doc.JFreeChartService;
 import com.ktg.mes.optimization.doc.PoiDocumentService;
+import com.ktg.mes.optimization.lock.DistributedJobDemo;
 import com.ktg.mes.optimization.screen.ScreenRegionService;
 import com.ktg.mes.optimization.screen.ScreenSummaryService;
 import com.ktg.mes.wm.domain.WmSalesOrder;
 import com.ktg.mes.wm.service.IWmSalesOrderService;
 
+import io.swagger.annotations.Api;
+import io.swagger.annotations.ApiOperation;
+
 /**
  * 优化功能演示接口：大屏区域数据、POI Word/PPT、JFreeChart、异步任务。
  */
+@Api(tags = "优化功能演示（大屏/缓存/读写分离/导出/监控）")
 @RestController
 @RequestMapping("/mes/optimization")
 @PreAuthorize("@ss.hasPermi('mes:wm:salesorder:list')")
@@ -83,6 +88,9 @@ public class OptimizationController
     @Autowired
     private ScreenSummaryService screenSummaryService;
 
+    @Autowired
+    private DistributedJobDemo distributedJobDemo;
+
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
     public AjaxResult health()
@@ -93,6 +101,7 @@ public class OptimizationController
     /**
      * 环境自检（BASE-06）：一次请求输出 DB 主从、Redis、Memcached、RabbitMQ、Neo4j 连通状态
      */
+    @ApiOperation("环境自检：DB 主从/Redis/Memcached/RabbitMQ/Neo4j 连通状态")
     @GetMapping("/env/check")
     public AjaxResult envCheck()
     {
@@ -102,6 +111,7 @@ public class OptimizationController
     /**
      * 缓存命中率与运行状态（CACHE-00 / CACHE-01）：L1/L2 命中次数、回源次数、底层可用性
      */
+    @ApiOperation("缓存运行统计：L1/L2 命中次数与回源次数")
     @GetMapping("/cache/stats")
     public AjaxResult cacheStats()
     {
@@ -112,6 +122,7 @@ public class OptimizationController
      * 读写分离探针（DB-01 / DB-02）：连续 4 次读请求应在两个从节点之间轮询，
      * 主库读、事务内读、FOR UPDATE 锁查询必须固定落 master
      */
+    @ApiOperation("读写分离路由探针：主库/从库轮询/事务/FOR UPDATE 落库验证")
     @GetMapping("/db/routing")
     public AjaxResult dbRouting()
     {
@@ -131,12 +142,14 @@ public class OptimizationController
     /**
      * 降级总闸（BASE-03）：GET 查看状态，POST 一键开关缓存/读写分离/图库/MQ
      */
+    @ApiOperation("降级总闸状态查询")
     @GetMapping("/degrade")
     public AjaxResult degrade()
     {
         return AjaxResult.success(DegradeSwitch.snapshot());
     }
 
+    @ApiOperation("降级总闸开关：一键关闭缓存/读写分离/图库/MQ")
     @PostMapping("/degrade")
     public AjaxResult setDegrade(@RequestParam(required = false) Boolean cache,
             @RequestParam(required = false) Boolean slaveRead,
@@ -149,6 +162,7 @@ public class OptimizationController
     /**
      * 缓存命中率看板（CACHE-06）：整体命中率、键数、Redis 内存、热点 Key，命中率低于 70% 前端标红
      */
+    @ApiOperation("缓存命中率看板：命中率/键数/内存/热点 Key")
     @GetMapping("/cache/dashboard")
     public AjaxResult cacheDashboard()
     {
@@ -158,6 +172,7 @@ public class OptimizationController
     /**
      * 手工触发缓存预热（CACHE-06）
      */
+    @ApiOperation("手工触发缓存预热")
     @PostMapping("/cache/preheat")
     public AjaxResult cachePreheat()
     {
@@ -167,6 +182,7 @@ public class OptimizationController
     /**
      * 从库延迟监控与降级状态（DB-03）
      */
+    @ApiOperation("从库延迟监控状态")
     @GetMapping("/db/replica")
     public AjaxResult replicaStatus()
     {
@@ -176,6 +192,7 @@ public class OptimizationController
     /**
      * 立即执行一次从库延迟检测（DB-03 现场演示用）
      */
+    @ApiOperation("立即执行一次从库延迟检测")
     @PostMapping("/db/replica/check")
     public AjaxResult replicaCheck()
     {
@@ -183,20 +200,33 @@ public class OptimizationController
     }
 
     /**
+     * 定时任务分布式锁状态（LB-05）：本实例执行次数与 Redis 记录的最后执行实例
+     */
+    @ApiOperation("定时任务分布式锁状态：本实例执行次数与最后执行实例")
+    @GetMapping("/job/lock")
+    public AjaxResult jobLock()
+    {
+        return AjaxResult.success(distributedJobDemo.status());
+    }
+
+    /**
      * 大屏聚合接口（UI-05）：缓存 + 从库读取，刷新不增加主库 QPS
      */
+    @ApiOperation("大屏聚合数据：订单/设备/区域（缓存+从库）")
     @GetMapping("/screen/summary")
     public AjaxResult screenSummary()
     {
         return AjaxResult.success(screenSummaryService.summary());
     }
 
+    @ApiOperation("大屏区域分布")
     @GetMapping("/screen/region")
     public AjaxResult region()
     {
         return AjaxResult.success(screenRegionService.aggregate());
     }
 
+    @ApiOperation("导出订单 Word（POI）")
     @GetMapping("/doc/word")
     public ResponseEntity<byte[]> word()
     {
@@ -205,6 +235,7 @@ public class OptimizationController
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     }
 
+    @ApiOperation("导出订单 PPT（POI）")
     @GetMapping("/doc/ppt")
     public ResponseEntity<byte[]> ppt()
     {
@@ -213,6 +244,7 @@ public class OptimizationController
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation");
     }
 
+    @ApiOperation("订单金额图表（JFreeChart）")
     @GetMapping("/chart/orders.png")
     public ResponseEntity<byte[]> chart()
     {

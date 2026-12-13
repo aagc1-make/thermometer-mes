@@ -132,6 +132,8 @@ export default {
       wsStatus: '连接中',
       wsHeartbeat: null,
       wsRetry: null,
+      wsFailCount: 0,
+      fallbackTimer: null,
       reloadTimer: null,
       lastPushAt: '-',
       updatedAt: '-',
@@ -198,6 +200,7 @@ export default {
   },
   beforeDestroy() {
     if (this.timer) clearInterval(this.timer)
+    if (this.fallbackTimer) clearInterval(this.fallbackTimer)
     if (this.reloadTimer) clearTimeout(this.reloadTimer)
     this.closePush()
     window.removeEventListener('resize', this.resize)
@@ -217,6 +220,9 @@ export default {
       }
       this.ws.onopen = () => {
         this.wsStatus = '已连接'
+        // UI-03：WebSocket 恢复后关闭 HTTP 轮询降级，回到实时推送
+        this.wsFailCount = 0
+        this.stopFallbackPolling()
         this.wsHeartbeat = setInterval(() => {
           if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send('heartbeat-iot')
         }, 25000)
@@ -239,10 +245,27 @@ export default {
           clearInterval(this.wsHeartbeat)
           this.wsHeartbeat = null
         }
-        this.wsRetry = setTimeout(this.initPush, 3000)
+        // UI-03：连续失败后降级为 HTTP 轮询，避免大屏长时间停在旧数据
+        this.wsFailCount++
+        if (this.wsFailCount >= 2) this.startFallbackPolling()
+        const delay = Math.min(3000 * this.wsFailCount, 30000)
+        this.wsRetry = setTimeout(this.initPush, delay)
       }
       this.ws.onerror = () => {
         this.wsStatus = '异常'
+      }
+    },
+    // UI-03：WebSocket 不可用时的 HTTP 轮询降级（10 秒一次，WS 恢复后自动停止）
+    startFallbackPolling() {
+      if (this.fallbackTimer) return
+      this.wsStatus = '轮询降级'
+      this.fallbackTimer = setInterval(this.loadAll, 10000)
+      this.loadAll()
+    },
+    stopFallbackPolling() {
+      if (this.fallbackTimer) {
+        clearInterval(this.fallbackTimer)
+        this.fallbackTimer = null
       }
     },
     closePush() {
