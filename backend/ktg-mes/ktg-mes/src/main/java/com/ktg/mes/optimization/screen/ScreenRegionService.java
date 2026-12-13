@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.mes.wm.domain.WmSalesOrder;
 import com.ktg.mes.wm.service.IWmSalesOrderService;
 
@@ -17,10 +18,18 @@ import com.ktg.mes.wm.service.IWmSalesOrderService;
  *
  * <p>从客户订单的收货地址/客户名称中识别省份，聚合订单数与金额；
  * 识别不到省份的归入“其他”，保证地图数据完整。</p>
+ *
+ * <p>聚合结果属高频只读数据，走 Caffeine + Redis 两级缓存（CACHE-01）。</p>
  */
 @Service
 public class ScreenRegionService
 {
+    /** 缓存名 */
+    private static final String CACHE_NAME = "screen_region";
+
+    /** 缓存有效期（秒），大屏聚合允许秒级延迟 */
+    private static final long CACHE_TTL_SECONDS = 30L;
+
     private static final String[] PROVINCES = {
             "北京", "天津", "河北", "山西", "内蒙古", "辽宁", "吉林", "黑龙江",
             "上海", "江苏", "浙江", "安徽", "福建", "江西", "山东", "河南",
@@ -31,12 +40,20 @@ public class ScreenRegionService
 
     private final IWmSalesOrderService wmSalesOrderService;
 
-    public ScreenRegionService(IWmSalesOrderService wmSalesOrderService)
+    private final MesCacheManager mesCacheManager;
+
+    public ScreenRegionService(IWmSalesOrderService wmSalesOrderService, MesCacheManager mesCacheManager)
     {
         this.wmSalesOrderService = wmSalesOrderService;
+        this.mesCacheManager = mesCacheManager;
     }
 
     public List<Map<String, Object>> aggregate()
+    {
+        return mesCacheManager.get(CACHE_NAME, "all", CACHE_TTL_SECONDS, this::loadRegion);
+    }
+
+    private List<Map<String, Object>> loadRegion()
     {
         List<WmSalesOrder> orders = wmSalesOrderService.selectWmSalesOrderList(new WmSalesOrder());
         Map<String, RegionStat> stats = new LinkedHashMap<>();

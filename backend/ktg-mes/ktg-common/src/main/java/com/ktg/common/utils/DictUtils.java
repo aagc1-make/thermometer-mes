@@ -1,10 +1,9 @@
 package com.ktg.common.utils;
 
-import java.util.Collection;
 import java.util.List;
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.constant.Constants;
 import com.ktg.common.core.domain.entity.SysDictData;
-import com.ktg.common.core.redis.RedisCache;
 import com.ktg.common.utils.spring.SpringUtils;
 
 /**
@@ -19,6 +18,12 @@ public class DictUtils
      */
     public static final String SEPARATOR = ",";
 
+    /** 字典缓存名（CACHE-00：Memcached 缓存高频主数据） */
+    public static final String CACHE_NAME = "sys_dict";
+
+    /** 字典缓存有效期（秒） */
+    public static final long CACHE_TTL_SECONDS = 1800L;
+
     /**
      * 设置字典缓存
      * 
@@ -27,7 +32,8 @@ public class DictUtils
      */
     public static void setDictCache(String key, List<SysDictData> dictDatas)
     {
-        SpringUtils.getBean(RedisCache.class).setCacheObject(getCacheKey(key), dictDatas);
+        SpringUtils.getBean(MesCacheManager.class).put(CACHE_NAME, key, dictDatas, CACHE_TTL_SECONDS,
+                MesCacheManager.L2.MEMCACHED);
     }
 
     /**
@@ -38,7 +44,7 @@ public class DictUtils
      */
     public static List<SysDictData> getDictCache(String key)
     {
-        Object cacheObj = SpringUtils.getBean(RedisCache.class).getCacheObject(getCacheKey(key));
+        Object cacheObj = SpringUtils.getBean(MesCacheManager.class).getIfPresent(CACHE_NAME, key);
         if (StringUtils.isNotNull(cacheObj))
         {
             return StringUtils.cast(cacheObj);
@@ -157,7 +163,7 @@ public class DictUtils
      */
     public static void removeDictCache(String key)
     {
-        SpringUtils.getBean(RedisCache.class).deleteObject(getCacheKey(key));
+        SpringUtils.getBean(MesCacheManager.class).evict(CACHE_NAME, key);
     }
 
     /**
@@ -165,8 +171,7 @@ public class DictUtils
      */
     public static void clearDictCache()
     {
-        Collection<String> keys = SpringUtils.getBean(RedisCache.class).keys(Constants.SYS_DICT_KEY + "*");
-        SpringUtils.getBean(RedisCache.class).deleteObject(keys);
+        SpringUtils.getBean(MesCacheManager.class).clear(CACHE_NAME);
     }
 
     /**

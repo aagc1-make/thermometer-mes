@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.mes.optimization.async.AsyncTaskRegistry;
 import com.ktg.mes.optimization.async.OrderAsyncTaskService;
@@ -57,10 +58,22 @@ public class OptimizationController
     @Autowired
     private DbRoutingProbeService dbRoutingProbeService;
 
+    @Autowired
+    private MesCacheManager mesCacheManager;
+
     @GetMapping("/health")
     public AjaxResult health()
     {
         return AjaxResult.success("OK");
+    }
+
+    /**
+     * 缓存命中率与运行状态（CACHE-00 / CACHE-01）：L1/L2 命中次数、回源次数、底层可用性
+     */
+    @GetMapping("/cache/stats")
+    public AjaxResult cacheStats()
+    {
+        return AjaxResult.success(mesCacheManager.stats());
     }
 
     /**

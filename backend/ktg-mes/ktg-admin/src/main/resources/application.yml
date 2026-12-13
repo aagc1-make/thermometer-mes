@@ -169,6 +169,21 @@ mes:
     enabled: true
     port: 1099
     service-name: OrderQueryService
+  # 优化功能：多级缓存（CACHE-00 Memcached / CACHE-01 Caffeine+Redis）
+  cache:
+    # 总开关，关闭后所有缓存读写跳过，业务直接回源数据库
+    enabled: ${MES_CACHE_ENABLED:true}
+    # Caffeine 本地缓存最大条目数
+    l1-max-size: 5000
+    # L2：写 Redis（两级缓存 CACHE-01）
+    redis-enabled: ${MES_CACHE_REDIS_ENABLED:true}
+    # L2：写 Memcached（课程指定工具 CACHE-00）
+    memcached-enabled: ${MES_CACHE_MEMCACHED_ENABLED:true}
+    memcached-servers: ${MES_CACHE_MEMCACHED_SERVERS:127.0.0.1:11211}
+    # 单次操作超时，超过即判定不可用并降级
+    memcached-op-timeout-ms: 300
+    # 底层不可用后的冷却时间（毫秒）
+    provider-retry-ms: 30000
   # 优化功能：异步任务线程池
   async:
     core-pool-size: 4
