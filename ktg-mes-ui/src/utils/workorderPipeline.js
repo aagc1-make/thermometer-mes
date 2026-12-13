@@ -166,6 +166,10 @@ export function buildWorkorderPipeline(wo, data = {}) {
   // 单据链路：整条业务链以订单号为核心，工单、出货检验、发货通知、领料、入库、销售出库都回写同一订单号/工单号。
   const chainQuery = { pipelineWorkorderId: String(wo.workorderId), pipelineWorkorderCode: wo.workorderCode }
   if (wo.sourceDocCode) chainQuery.pipelineSoCode = wo.sourceDocCode
+  // 销售出库草稿在订单确认时就会预建，但只有成品入库后才允许直接打开办理；
+  // 前序环节未完成时进入只做列表查看，避免一点流水线就弹出出库单编辑窗。
+  const saleActionable = !child && saleTarget > 0 && !saleDone
+  const saleQuery = saleActionable ? { ...chainQuery, pipelineAutoOpen: '1' } : { ...chainQuery }
   const woQuery = { ...chainQuery, openWorkorderId: String(wo.workorderId) }
   const oqcRows = (data.oqcList || []).filter(row => active(row))
   const noticeRows = (data.notices || []).filter(row => active(row))
@@ -178,7 +182,7 @@ export function buildWorkorderPipeline(wo, data = {}) {
     { key: 'issue', label: '生产领料', code: codes(issues, 'issueCode'), status: statusTexts(issues, { PREPARE: '草稿', APPROVING: '待拣货', APPROVED: '待领出', FINISHED: '已领出' }), route: '/mes/wm/issue', query: chainQuery, hint: '领料单按工单号关联' },
     { key: 'ipqc', label: '过程检验', code: codes(checks, 'ipqcCode'), status: statusTexts(checks, { PREPARE: '待检验', APPROVING: '检验中', APPROVED: '已审批', FINISHED: '已检验' }), route: '/mes/qc/ipqc', query: chainQuery, hint: '过程检验单按工单号+报工号关联' },
     { key: 'fgIn', label: '产品入库', code: codes(receipts, 'recptCode'), status: statusTexts(receipts, { PREPARE: '草稿', APPROVING: '待上架', APPROVED: '待入库', FINISHED: '已入库' }), route: '/mes/wm/productrecpt', query: chainQuery, hint: '产品入库单按工单号关联' },
-    { key: 'sale', label: '销售出库', code: codes(Array.from(saleDocs.values()), 'code'), status: statusTexts(Array.from(saleDocs.values()), { PREPARE: '草稿', UNSTOCK: '待拣货', UNCHECK: '待检验', UNSHIPPING: '待运单', UNEXECUTE: '待出库', FINISHED: '已出库' }), route: '/mes/wm/productsales', query: chainQuery, hint: '销售出库单按订单号关联' }
+    { key: 'sale', label: '销售出库', code: codes(Array.from(saleDocs.values()), 'code'), status: statusTexts(Array.from(saleDocs.values()), { PREPARE: '草稿', UNSTOCK: '待拣货', UNCHECK: '待检验', UNSHIPPING: '待运单', UNEXECUTE: '待出库', FINISHED: '已出库' }), route: '/mes/wm/productsales', query: saleQuery, hint: '销售出库单按订单号关联' }
   ]
   // 前序环节的动态指引：与入库/销售一致，给出当前单号与具体动作，而不是笼统的“去办理”。
   const orderNext = states.order
@@ -326,7 +330,7 @@ export function buildWorkorderPipeline(wo, data = {}) {
       // 备料检查回到工单的「物料需求」页签，按工单号核对 BOM、需求与库存缺口
       link = { path: '/mes/pro/workorder', query: { ...woQuery, openWorkorderTab: 'item' } }
     } else if (def.key === 'sale') {
-      link = { path: '/mes/wm/productsales', query: linkQuery }
+      link = { path: '/mes/wm/productsales', query: saleQuery }
     } else {
       link = { path: def.route, query: linkQuery }
     }

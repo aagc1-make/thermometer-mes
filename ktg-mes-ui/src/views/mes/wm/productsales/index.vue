@@ -536,13 +536,17 @@ export default {
       this.queryParams.soCode = value || null;
       this.queryParams.pageNum = 1;
       this._autoOpenedSoCode = null;
+      this._autoOpenAllowed = String((this.$route.query && this.$route.query.pipelineAutoOpen) || '') === '1';
       this.getList();
     }
   },
   created() {
     this._autoOpenedSoCode = null;
+    const query = (this.$route && this.$route.query) || {};
+    // 是否允许自动打开单据，由流水线按「销售出库是否已可办理」决定
+    this._autoOpenAllowed = String(query.pipelineAutoOpen || '') === '1';
     // 销售出库按订单号绑定，流水线跳转时用来源订单过滤
-    const pipelineSoCode = this.$route && this.$route.query && this.$route.query.pipelineSoCode;
+    const pipelineSoCode = query.pipelineSoCode;
     if (pipelineSoCode) this.queryParams.soCode = pipelineSoCode;
     this.getList();
   },
@@ -565,6 +569,9 @@ export default {
      * 避免用户到页面后还要自己找单。同一订单只自动打开一次。
      */
     autoOpenPipelineDraft() {
+      // 只有流水线判定「销售出库已可办理」时（pipelineAutoOpen=1）才自动打开单据；
+      // 订单确认时预建的出库草稿不应在流水线前序环节被自动弹出。
+      if (!this._autoOpenAllowed) return;
       const soCode = this.queryParams.soCode;
       if (!soCode || this.open) return;
       if (String(this._autoOpenedSoCode || '') === String(soCode)) return;
