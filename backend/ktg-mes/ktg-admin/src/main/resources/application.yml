@@ -152,12 +152,15 @@ xss:
   # 匹配链接
   urlPatterns: /system/*,/monitor/*,/tool/*
 
-#Mino配置
+#Mino配置（LB-01：无状态实例的文件统一落对象存储；未启用时回落本地 upload 目录）
 minio:
-  url: http://127.0.0.1:9100
-  accessKey: minioadmin
-  secretKey: minioadmin
-  bucketName: lx-mes
+  enabled: ${MINIO_ENABLED:false}
+  url: ${MINIO_URL:http://127.0.0.1:9100}
+  # 返回给前端的访问前缀：容器内 endpoint 与宿主机访问地址不同时填写（如 http://localhost:9100）
+  public-url: ${MINIO_PUBLIC_URL:}
+  accessKey: ${MINIO_ACCESS_KEY:minioadmin}
+  secretKey: ${MINIO_SECRET_KEY:minioadmin}
+  bucketName: ${MINIO_BUCKET:lx-mes}
 
 # ==================== MES 智能助手（D3 智能体） ====================
 # 密钥全部由环境变量注入，配置文件中不含明文：

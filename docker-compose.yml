@@ -166,6 +166,29 @@ services:
     ports:
       - "${MEMCACHED_PORT:-11211}:11211"
 
+  # ------------------------- 对象存储（LB-01） -------------------------
+  # 三个无状态实例共用同一对象存储，上传不再各写各的本地磁盘
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:latest}
+    container_name: ktg-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      TZ: Asia/Shanghai
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    ports:
+      - "${MINIO_PORT:-9100}:9000"
+      - "${MINIO_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
   # ------------------------- 应用 -------------------------
   backend:
     build:
@@ -191,6 +214,13 @@ services:
       SPRING_REDIS_PORT: "6379"
       # Memcached（覆盖 application.yml 中的 127.0.0.1:11211）
       MES_CACHE_MEMCACHED_SERVERS: memcached:11211
+      # LB-01 对象存储：容器内 endpoint 走服务名，返回给前端的地址走宿主机端口
+      MINIO_ENABLED: "true"
+      MINIO_URL: http://minio:9000
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9100}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_BUCKET: ${MINIO_BUCKET:-lx-mes}
       # OPS-03 日志聚合：当前实例只需配置其他两个实例
       MES_LOG_PEERS: http://backend2:8080,http://backend3:8080
       # GRAPH-00 业务知识图谱（Neo4j HTTP 接口）
@@ -214,6 +244,8 @@ services:
       mysql-master:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     healthcheck: &backend-healthcheck
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/mes/optimization/health || exit 1"]
@@ -282,3 +314,4 @@ volumes:
   redis-data:
   rabbitmq-data:
   neo4j-data:
+  minio-data:

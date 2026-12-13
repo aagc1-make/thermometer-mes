@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 55 项、部分完成 2 项、待开发 6 项（截至 2026-12-13，Batch19 后；已按任务表逐行复核）。
+**当前状态汇总**：已完成 56 项、部分完成 1 项、待开发 6 项（截至 2026-12-13，Batch20 后；已按任务表逐行复核）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -87,7 +87,7 @@
 
 | 编号 | 模块 | 功能名称 | 优先级 | 阶段 | 功能描述 | 验收标准 (AC) | 依赖 | 负责人 | 状态 | 证据/备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| LB-01 | 负载均衡 | 无状态后端多实例 | P0 | 阶段1 | 3 实例，JWT+Redis 共享会话，文件走 MinIO。 | 请求随机落机器，登录态保持。 | BASE-01 | | 部分完成 | 三实例实测（8080/8082/8083，8081 被 VMware vmnat 占用）：同一 token 轮询三实例全部 200；文件仍落本地 `upload`，`MinioUtil` 未接入上传链路 |
+| LB-01 | 负载均衡 | 无状态后端多实例 | P0 | 阶段1 | 3 实例，JWT+Redis 共享会话，文件走 MinIO。 | 请求随机落机器，登录态保持。 | BASE-01 | | 已完成 | 三实例实测（8080/8082/8083，8081 被 VMware vmnat 占用）：同一 token 轮询三实例全部 200；新增 `minio` 容器（9000/9001，映射 9100/9101）+ `minio-data` 卷持久化，`/common/upload` 与 `/common/uploads` 在 `minio.enabled=true` 时改写为对象存储，三实例上传同一桶、返回 `http://localhost:9100/lx-mes/...` 公网地址，跨实例 GET 均 200；停 MinIO 时上传返回明确错误 JSON、业务接口不受影响；见 Batch20 |
 | LB-02 | 负载均衡 | Nginx 核心代理 | P0 | 阶段1 | 配置 upstream，支持 WebSocket 长连接（Upgrade 头）。 | 大屏保持 1 小时不断开。 | LB-01 | | 已完成 | `docker/lb/nginx.conf`：三实例轮询、`X-Upstream` 回显、`/websocket/` Upgrade + 3600s 超时；实测 `101` 且心跳回 `OK`（1 小时挂机录屏待 UI-02 完成后补） |
 | LB-03 | 负载均衡 | 算法切换与限流 | P1 | 阶段2 | 三种算法切换；limit_req 限制高频接口。 | 超阈值返回 429 状态码。 | LB-02 | | 已完成 | `docker/lb/nginx.conf`：`limit_req_zone rate=20r/s` + `burst=40 nodelay` + `limit_req_status 429`；upstream 注释 least_conn/ip_hash 一行切换。实测 300 并发：`{"200":44,"429":256}`；见 Batch7 |
 | LB-04 | 负载均衡 | 健康检查与故障摘除 | P1 | 阶段2 | max_fails + /actuator/health。 | 停掉后端实例，Nginx 自动摘除。 | LB-01 | | 已完成 | `docker/frontend/nginx.conf` 三 upstream 均 `max_fails=2 fail_timeout=10s`；停 backend2 后首个请求 `X-Upstream: 172.18.0.11:8080, 172.18.0.9` 自动重试到存活实例，15/15 均 200；13s 后 `.11` 不再出现在 upstream；见 Batch9 |
@@ -152,12 +152,12 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | 用 Memcached 缓存频繁访问数据，写库后更新缓存 | CACHE-00、CACHE-03 | CACHE-01、02、04、05、06 | 部分完成 |
 | 2 | 一主一从、主从实时同步、写主读从 | DB-01、DB-02 | DB-03、DB-04、DB-05 | 已完成 |
-| 3 | 多个 Tomcat + Nginx 轮询/最少连接/IP 哈希 + 多用户测试 | LB-01、LB-02、LB-03 | LB-04、LB-05、LB-06 | 未开始 |
+| 3 | 多个 Tomcat + Nginx 轮询/最少连接/IP 哈希 + 多用户测试 | LB-01、LB-02、LB-03 | LB-04、LB-05、LB-06 | 已完成 |
 | 4 | WebSocket + Vue + ECharts 实时大屏，尽量用地图 | UI-01、UI-02 | UI-03、UI-04、UI-05 | 已完成 |
 | 5 | 必做 Log4j2/POI/Jackson，选做至少两个 | COMP-01、COMP-02、COMP-03 | COMP-04~07、DOC-04 | 部分完成 |
 | 6 | 安装 Neo4j、迁移关系数据、混合读写 | GRAPH-00、GRAPH-01、GRAPH-04 | GRAPH-02、GRAPH-03、GRAPH-05 | 已完成 |
 | 7 | 增强：RabbitMQ 异步 | MQ-01 | MQ-02、MQ-03、MQ-04 | 未开始 |
-| 8 | 增强：微服务 + 容器云化 | BASE-01 | LB-01、BASE-06 | 部分完成 |
+| 8 | 增强：微服务 + 容器云化 | BASE-01 | LB-01、BASE-06 | 已完成 |
 | 9 | 增强：日志分析 + 性能瓶颈分析 | COMP-01、OPS-01、OPS-02 | OPS-03、OPS-04、OPS-05、DOC-01~03 | 部分完成 |
 
 ## 附录 B：下一批执行顺序（P0 优先）
