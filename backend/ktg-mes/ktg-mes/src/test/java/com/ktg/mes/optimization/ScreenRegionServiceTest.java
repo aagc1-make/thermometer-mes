@@ -2,6 +2,8 @@ package com.ktg.mes.optimization;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -9,9 +11,11 @@ import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.mes.optimization.screen.ScreenRegionService;
 import com.ktg.mes.wm.domain.WmSalesOrder;
 import com.ktg.mes.wm.service.IWmSalesOrderService;
@@ -27,7 +31,12 @@ class ScreenRegionServiceTest
                 order("江苏省南京市", "SO-R-002"),
                 order("", "SO-R-003")));
 
-        List<Map<String, Object>> result = new ScreenRegionService(salesOrderService).aggregate();
+        // 缓存层直接执行 loader，单测聚焦区域聚合逻辑
+        MesCacheManager cacheManager = mock(MesCacheManager.class);
+        when(cacheManager.get(anyString(), anyString(), anyLong(), any(Supplier.class)))
+                .thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(3)).get());
+
+        List<Map<String, Object>> result = new ScreenRegionService(salesOrderService, cacheManager).aggregate();
 
         assertEquals(3, result.size());
         assertEquals("广东", result.get(0).get("name"));
