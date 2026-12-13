@@ -2,8 +2,10 @@
 <configuration>
     <!-- 日志存放路径 -->
 	<property name="log.path" value="logs" />
-    <!-- 日志输出格式 -->
-	<property name="log.pattern" value="%d{HH:mm:ss.SSS} [%thread] %-5level %logger{20} - [%method,%line] - %msg%n" />
+    <!-- SEC-01：日志脱敏转换器（password/token/Bearer 替换为 ***） -->
+	<conversionRule conversionWord="maskedMsg" converterClass="com.ktg.framework.log.MaskingMessageConverter" />
+    <!-- COMP-01：链路 TraceId（TraceIdFilter 写入 MDC）+ 脱敏输出 -->
+	<property name="log.pattern" value="%d{HH:mm:ss.SSS} [%thread] [%X{traceId:-}] %-5level %logger{20} - [%method,%line] - %maskedMsg%n" />
 
 	<!-- 控制台输出 -->
 	<appender name="console" class="ch.qos.logback.core.ConsoleAppender">
@@ -53,6 +55,21 @@
         </filter>
     </appender>
 	
+	<!-- COMP-01：异步落盘，避免高并发下日志写文件阻塞业务线程 -->
+	<appender name="async_info" class="ch.qos.logback.classic.AsyncAppender">
+		<queueSize>2048</queueSize>
+		<discardingThreshold>0</discardingThreshold>
+		<includeCallerData>true</includeCallerData>
+		<appender-ref ref="file_info" />
+	</appender>
+
+	<appender name="async_error" class="ch.qos.logback.classic.AsyncAppender">
+		<queueSize>1024</queueSize>
+		<discardingThreshold>0</discardingThreshold>
+		<includeCallerData>true</includeCallerData>
+		<appender-ref ref="file_error" />
+	</appender>
+	
 	<!-- 用户访问日志输出  -->
     <appender name="sys-user" class="ch.qos.logback.core.rolling.RollingFileAppender">
 		<file>${log.path}/sys-user.log</file>
@@ -78,8 +95,8 @@
 	
 	<!--系统操作日志-->
     <root level="info">
-        <appender-ref ref="file_info" />
-        <appender-ref ref="file_error" />
+        <appender-ref ref="async_info" />
+        <appender-ref ref="async_error" />
     </root>
 	
 	<!--系统用户操作日志-->

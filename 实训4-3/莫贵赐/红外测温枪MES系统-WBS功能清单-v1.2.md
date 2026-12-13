@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 23 项、部分完成 2 项、待开发 38 项（截至 2026-12-13，Batch8 后）。
+**当前状态汇总**：已完成 30 项、部分完成 3 项、待开发 30 项（截至 2026-12-13，Batch10 后）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -56,10 +56,10 @@
 | BASE-04 | 工程 | 演示数据一键重置 | P1 | 阶段3 | 编写脚本一键清空并注入演示基础数据。 | 1 分钟内完成重置，重复执行结果一致，不破坏版本记录。 | BASE-02 | | 待开发 | |
 | BASE-05 | 工程 | 性能基线采集 | P0 | 阶段1 | 改造前采集 QPS、P95、慢 SQL、CPU/内存，形成基线报告。 | 输出基线报告，注明数据量、机器配置、压测脚本；**慢 SQL Top10 与 CPU/内存曲线一并留存**。 | | | 已完成 | `perf/baseline-result.md`：TPS 309.87 / P95 25.53ms / 错误率 0% |
 | BASE-06 | 工程 | 环境自检与健康探针 | P2 | 阶段2 | 汇总 DB/Redis/MQ/Neo4j 连通性与版本，提供一个自检端点。 | 一键输出各组件连通状态；故障时明确指出是哪个组件。 | BASE-01 | | 已完成 | `GET /mes/optimization/env/check` 实测输出 6 项：mysql-master `j2eedb@b6ac008eb9ee:3306 (8.0.46)` UP、mysql-slave `@e81930aea9c0:3306` UP、redis `PONG (7.4.12)` UP、memcached UP、rabbitmq SKIP（`spring.rabbitmq.enabled=false`）、neo4j SKIP（未配置 URL），汇总 `4/6 UP`；见 Batch7 |
-| API-01 | 接口 | OpenAPI / Swagger | P1 | 阶段2 | 引入 Knife4j/SpringDoc 生成 RESTful 接口文档。 | 在线可查阅并调试；覆盖 screen/graph/export/monitor 接口。 | | | 待开发 | |
+| API-01 | 接口 | OpenAPI / Swagger | P1 | 阶段2 | 引入 Knife4j/SpringDoc 生成 RESTful 接口文档。 | 在线可查阅并调试；覆盖 screen/graph/export/monitor 接口。 | | | 已完成 | Springfox OAS3（`swagger.enabled=true`），`OptimizationController` 增加 `@Api`/`@ApiOperation`；实测 `/prod-api/v3/api-docs` 149 条路径，含 14 条 optimization（screen/cache/db/doc/chart/monitor），Swagger UI 200；见 Batch10 |
 | API-02 | 接口 | WebService 演示 | P2 | 阶段3 | 用 CXF 将边缘接口包装为 WebService（条件项；若课程查缺补漏现场验收则必留）。 | 现场可访问 WSDL 并调用成功；不占主线资源。 | | | 已完成 | CXF `/ws` 已发布，Spring Security 放行 |
 | API-03 | 接口 | Java RMI 远程调用演示（新增） | P2 | 阶段3 | 基于 Java RMI（反射/代理机制）暴露轻量只读边缘查询服务与客户端调用演示（如工单/设备状态只读查询）；若第2-3周已单独验收可保留为轻量演示模块。 | RMI Registry 启动正常，客户端远程调用返回真实业务数据，不阻塞核心 HTTP/REST 主线。 | | | 已完成 | `mes.rmi.*` 配置 + OrderQueryService |
-| SEC-01 | 安全 | 企业级安全加固 | P1 | 阶段2 | JWT 越权、SQL 注入/XSS 防护、Actuator 强鉴权、日志脱敏。 | 未授权访问被拦截；敏感配置环境变量化。 | OPS-01 | | 待开发 | |
+| SEC-01 | 安全 | 企业级安全加固 | P1 | 阶段2 | JWT 越权、SQL 注入/XSS 防护、Actuator 强鉴权、日志脱敏。 | 未授权访问被拦截；敏感配置环境变量化。 | OPS-01 | | 已完成 | 移除 `/druid/**` 匿名放行；新增 `SecurityHeadersFilter`（nosniff/SAMEORIGIN/XSS/Referrer-Policy）与 `TraceIdFilter`；`MaskingMessageConverter` 日志脱敏（启动自检 `password=*** token=***`）；数据源/密钥均为环境变量（`application-druid.example.yml` 不含明文）；见 Batch10 |
 
 ### 2. 性能优化：缓存机制 (CACHE)
 
@@ -90,9 +90,9 @@
 | LB-01 | 负载均衡 | 无状态后端多实例 | P0 | 阶段1 | 3 实例，JWT+Redis 共享会话，文件走 MinIO。 | 请求随机落机器，登录态保持。 | BASE-01 | | 部分完成 | 三实例实测（8080/8082/8083，8081 被 VMware vmnat 占用）：同一 token 轮询三实例全部 200；文件仍落本地 `upload`，`MinioUtil` 未接入上传链路 |
 | LB-02 | 负载均衡 | Nginx 核心代理 | P0 | 阶段1 | 配置 upstream，支持 WebSocket 长连接（Upgrade 头）。 | 大屏保持 1 小时不断开。 | LB-01 | | 已完成 | `docker/lb/nginx.conf`：三实例轮询、`X-Upstream` 回显、`/websocket/` Upgrade + 3600s 超时；实测 `101` 且心跳回 `OK`（1 小时挂机录屏待 UI-02 完成后补） |
 | LB-03 | 负载均衡 | 算法切换与限流 | P1 | 阶段2 | 三种算法切换；limit_req 限制高频接口。 | 超阈值返回 429 状态码。 | LB-02 | | 已完成 | `docker/lb/nginx.conf`：`limit_req_zone rate=20r/s` + `burst=40 nodelay` + `limit_req_status 429`；upstream 注释 least_conn/ip_hash 一行切换。实测 300 并发：`{"200":44,"429":256}`；见 Batch7 |
-| LB-04 | 负载均衡 | 健康检查与故障摘除 | P1 | 阶段2 | max_fails + /actuator/health。 | 停掉后端实例，Nginx 自动摘除。 | LB-01 | | 待开发 | |
-| LB-05 | 负载均衡 | 定时任务分布式锁 | P1 | 阶段2 | Redisson/SETNX 加锁防多实例重复执行。 | 三台机器同时跑，定时任务仅执行一次。 | CACHE-01 | | 待开发 | |
-| LB-06 | 负载均衡 | 压测脚本与容量报告 | P1 | 阶段3 | 编写 JMeter/k6 脚本进行压测。 | 输出 QPS、P95、错误率报告并留痕；**补多用户测试：30 个账号并发登录，请求分散到 3 实例且登录态保持**。 | LB-03 | | 待开发 | AC 强化（v1.2），对应课程“多用户测试”原文 |
+| LB-04 | 负载均衡 | 健康检查与故障摘除 | P1 | 阶段2 | max_fails + /actuator/health。 | 停掉后端实例，Nginx 自动摘除。 | LB-01 | | 已完成 | `docker/frontend/nginx.conf` 三 upstream 均 `max_fails=2 fail_timeout=10s`；停 backend2 后首个请求 `X-Upstream: 172.18.0.11:8080, 172.18.0.9` 自动重试到存活实例，15/15 均 200；13s 后 `.11` 不再出现在 upstream；见 Batch9 |
+| LB-05 | 负载均衡 | 定时任务分布式锁 | P1 | 阶段2 | Redisson/SETNX 加锁防多实例重复执行。 | 三台机器同时跑，定时任务仅执行一次。 | CACHE-01 | | 已完成 | `RedisDistributedLock`（SETNX + Lua 比对释放）+ `DistributedJobDemo`（每 30s）；实测同一轮 3 实例仅 1 个 `获取到分布式锁`、2 个 `未获取`，且在 backend2/backend3 间轮转；`GET /job/lock` 可查最后执行实例；见 Batch9 |
+| LB-06 | 负载均衡 | 压测脚本与容量报告 | P1 | 阶段3 | 编写 JMeter/k6 脚本进行压测。 | 输出 QPS、P95、错误率报告并留痕；**补多用户测试：30 个账号并发登录，请求分散到 3 实例且登录态保持**。 | LB-03 | | 已完成 | `perf/lb06-multiuser.ps1`：30/30 并发登录成功，150/150 `/getInfo` 成功，X-Upstream 三实例各 50 次；`perf/baseline.ps1` 经 Nginx 20 并发 60s：TPS 322.42、P95 134.99ms、错误率 0%；见 Batch9 |
 
 ### 5. 数据展示与前端优化 (UI)
 
@@ -100,7 +100,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | UI-01 | 大屏 | 独立大屏界面开发 | P0 | 阶段1 | Vue + ECharts 深色大屏，地图热力与趋势。 | 自适应无错位。 | | | 已完成 | `/screen` 深色大屏，1920×1080 等比缩放，前端构建通过 |
 | UI-02 | 大屏 | 秒级数据推送链路 | P0 | 阶段1 | 业务事件 -> Redis Pub/Sub -> WebSocket。 | 后台发货，大屏 <2s 自动跳动；**须录屏或提供时间戳日志作为证据**。 | LB-02 | | 已完成 | `ScreenEventPublisher` → Redis 频道 `mes:screen:event` → 三实例各自 `RedisMessageListenerContainer` 订阅 → `MesWebSocket.pushData` → 大屏 `loadAll()`（300ms 合并）。设备台账与销售出库（发货）写路径已接入。实测 8080 写入后 8080/8082 两个 WS 客户端均在 51/57ms 收到 `machinery/edit`，8083 无连接仅记录订阅日志；时间戳日志见 `perf/ui02-push-verify.txt`；前端 `npm run build:prod` 通过；见 Batch6 |
-| UI-03 | 大屏 | 断线重连与轮询降级 | P2 | 阶段3 | WS 断开自动重连；失败降级 HTTP 轮询。 | 断网恢复后自动更新。 | UI-02 | | 待开发 | |
+| UI-03 | 大屏 | 断线重连与轮询降级 | P2 | 阶段3 | WS 断开自动重连；失败降级 HTTP 轮询。 | 断网恢复后自动更新。 | UI-02 | | 已完成 | 大屏 `index.vue`：`onclose` 按失败次数 3s→6s→…→30s 退避重连；连续 2 次失败进入 `轮询降级`（10s HTTP 轮询），WS `onopen` 自动停止轮询并恢复推送；`npm run build:prod` 通过；见 Batch9 |
 | UI-04 | 前端 | 浏览器端性能优化 | P1 | 阶段2 | 路由懒加载、代码分割、gzip/brotli。 | Lighthouse 首屏提升>=30%。 | | | 待开发 | |
 | UI-05 | 大屏 | 数据聚合接口 | P1 | 阶段2 | 大屏查询走 Redis 缓存 + 从库聚合。 | 大屏刷新时主库 QPS 不升高。 | DB-02 | | 已完成 | `GET /screen/summary` 聚合订单/金额/设备数/区域，15s 缓存 + `@DataSource(SLAVE)` 从库读取；实测首次 `MISS 回源DB 77ms`，第二次 `HIT L1`；见 Batch8 |
 
@@ -108,9 +108,9 @@
 
 | 编号 | 模块 | 功能名称 | 优先级 | 阶段 | 功能描述 | 验收标准 (AC) | 依赖 | 负责人 | 状态 | 证据/备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| COMP-01 | 组件 | Log4j2 替换与链路 | P1 | 阶段2 | 异步 JSON 日志，带 TraceId，按天滚动、保留 60 天。 | 按 TraceId 串联全链路；错误单独文件；不破坏原有业务日志。 | | | 待开发 | |
+| COMP-01 | 组件 | Log4j2 替换与链路 | P1 | 阶段2 | 异步 JSON 日志，带 TraceId，按天滚动、保留 60 天。 | 按 TraceId 串联全链路；错误单独文件；不破坏原有业务日志。 | | | 部分完成 | 已实现 TraceId 全链路（`TraceIdFilter` + `%X{traceId}`）、异步落盘（Logback AsyncAppender）、按天滚动保留 60 天、错误单独 `sys-error.log`；本地仓库无 log4j-core，暂未替换为 Log4j2；见 Batch10 |
 | COMP-02 | 组件 | POI 流式导出 | P1 | 阶段2 | SXSSFWorkbook 导出 10 万行。 | 指定机器与数据量下，耗时<=30 秒，内存不 OOM；**导出耗时与堆内存变化须留痕**。 | | | 部分完成 | 已具备 POI 导出能力（Word/PPT），10 万行 SXSSF 压测待补 |
-| COMP-03 | 组件 | Jackson 全局规范 | P1 | 阶段2 | 统一时间格式、防 Long 精度丢失。 | 接口返回格式统一。 | | | 待开发 | |
+| COMP-03 | 组件 | Jackson 全局规范 | P1 | 阶段2 | 统一时间格式、防 Long 精度丢失。 | 接口返回格式统一。 | | | 已完成 | `ApplicationConfig`：时间统一 `yyyy-MM-dd HH:mm:ss`；Long 包装类型→字符串（主键 `"9911"`），分页 `total` 保持数字 5；LocalDate/LocalTime 同步统一；见 Batch10 |
 | COMP-04 | 组件 | 选做组件应用 | P1 | 阶段2 | 引入 Commons Lang3、Guava（布隆过滤器/限流），并按小组成员人数补充 Commons IO/Collections4/Codec 等，确保**每人至少复用两个**。 | 代码可检索到实际引用，且与团队成员分工一一对应；**须产出 `DOC-04` 组件复用清单**。 | | | 待开发 | AC 强化（v1.2），与 DOC-04 绑定 |
 | COMP-05 | 组件 | POI 导入+模板校验 | P1 | 阶段2 | 错误行回写错误报告，合法行入库。 | 上传错误数据有反馈，不报错。 | COMP-02 | | 待开发 | |
 | COMP-06 | 前端 | 前端通用组件复用 | P2 | 阶段3 | 抽取 SearchForm, ProTable 等通用组件。 | 减少重复代码，至少复用 3 处。 | | | 待开发 | |
