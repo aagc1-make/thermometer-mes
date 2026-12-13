@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 12 项、部分完成 4 项、待开发 47 项（截至 2026-12-13）。
+**当前状态汇总**：已完成 19 项、部分完成 2 项、待开发 42 项（截至 2026-12-13）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -50,12 +50,12 @@
 
 | 编号 | 模块 | 功能名称 | 优先级 | 阶段 | 功能描述 | 验收标准 (AC) | 依赖 | 负责人 | 状态 | 证据/备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| BASE-01 | 容器化 | Docker Compose 一键编排 | P0 | 阶段1 | 编写 Dockerfile 与 Compose，配置健康检查与依赖（以容器化+多实例集群满足“微服务+容器云化”课程要求）。 | 一条命令拉起全部服务；3 实例正常启动；日志无报错；**答辩口径固定为“容器化 + 3 无状态实例 + Nginx 前置”**，能被追问服务边界/网关/配置中心时自圆其说。 | | | 部分完成 | 已实跑：`mysql-master(13306)/slave1(13307)/slave2(13308)+redis+memcached` 全部 healthy；backend/frontend 镜像与 3 实例+Nginx 随 LB-01/LB-02 收尾 |
+| BASE-01 | 容器化 | Docker Compose 一键编排 | P0 | 阶段1 | 编写 Dockerfile 与 Compose，配置健康检查与依赖（以容器化+多实例集群满足“微服务+容器云化”课程要求）。 | 一条命令拉起全部服务；3 实例正常启动；日志无报错；**答辩口径固定为“容器化 + 3 无状态实例 + Nginx 前置”**，能被追问服务边界/网关/配置中心时自圆其说。 | | | 已完成 | `docker compose up -d --build` 一条命令拉起：mysql 主从×3(13306/13307/13308)+redis+memcached+rabbitmq+neo4j+backend/backend2/backend3+frontend，全部 Up（3 后端均 healthy）；Nginx upstream 轮询三实例，`X-Upstream` 依次回显 `172.18.0.9/10/11`；`/websocket/mes` 经 Nginx 返回 101；见 Batch7 |
 | BASE-02 | 工程 | Flyway 版本化迁移 | P1 | 阶段1 | 废弃独立 init.sql，用 Flyway 管理建表与基础数据。 | 环境重建时表结构与数据自动就绪，可追踪历史版本；**既有库启动只打基线、不改数据**。 | | | 已完成 | V1/V2/V3 迁移，空库 `applied 3 migrations`，既有库 `baselined version 3` |
-| BASE-03 | 工程 | 降级总闸与配置开关 | P1 | 阶段2 | 提供统一开关，支持一键关闭缓存/读写分离/图库/MQ。 | 演示现场关停组件，业务自动走本地兜底，无需改代码。 | BASE-01 | | 待开发 | |
+| BASE-03 | 工程 | 降级总闸与配置开关 | P1 | 阶段2 | 提供统一开关，支持一键关闭缓存/读写分离/图库/MQ。 | 演示现场关停组件，业务自动走本地兜底，无需改代码。 | BASE-01 | | 已完成 | `DegradeSwitch` + `DegradeCoordinator`（Redis Hash `mes:degrade:switch`，1s 轮询对齐三实例）；`GET/POST /mes/optimization/degrade`。实测关闭 cache+slaveRead 后 18080/18082/18083 状态一致为 OFF，4 次读全部落主库 `b6ac008eb9ee`，完成后可一键恢复 ON；见 Batch7 |
 | BASE-04 | 工程 | 演示数据一键重置 | P1 | 阶段3 | 编写脚本一键清空并注入演示基础数据。 | 1 分钟内完成重置，重复执行结果一致，不破坏版本记录。 | BASE-02 | | 待开发 | |
 | BASE-05 | 工程 | 性能基线采集 | P0 | 阶段1 | 改造前采集 QPS、P95、慢 SQL、CPU/内存，形成基线报告。 | 输出基线报告，注明数据量、机器配置、压测脚本；**慢 SQL Top10 与 CPU/内存曲线一并留存**。 | | | 已完成 | `perf/baseline-result.md`：TPS 309.87 / P95 25.53ms / 错误率 0% |
-| BASE-06 | 工程 | 环境自检与健康探针 | P2 | 阶段2 | 汇总 DB/Redis/MQ/Neo4j 连通性与版本，提供一个自检端点。 | 一键输出各组件连通状态；故障时明确指出是哪个组件。 | BASE-01 | | 待开发 | 新增（v1.2），服务于答辩现场排障 |
+| BASE-06 | 工程 | 环境自检与健康探针 | P2 | 阶段2 | 汇总 DB/Redis/MQ/Neo4j 连通性与版本，提供一个自检端点。 | 一键输出各组件连通状态；故障时明确指出是哪个组件。 | BASE-01 | | 已完成 | `GET /mes/optimization/env/check` 实测输出 6 项：mysql-master `j2eedb@b6ac008eb9ee:3306 (8.0.46)` UP、mysql-slave `@e81930aea9c0:3306` UP、redis `PONG (7.4.12)` UP、memcached UP、rabbitmq SKIP（`spring.rabbitmq.enabled=false`）、neo4j SKIP（未配置 URL），汇总 `4/6 UP`；见 Batch7 |
 | API-01 | 接口 | OpenAPI / Swagger | P1 | 阶段2 | 引入 Knife4j/SpringDoc 生成 RESTful 接口文档。 | 在线可查阅并调试；覆盖 screen/graph/export/monitor 接口。 | | | 待开发 | |
 | API-02 | 接口 | WebService 演示 | P2 | 阶段3 | 用 CXF 将边缘接口包装为 WebService（条件项；若课程查缺补漏现场验收则必留）。 | 现场可访问 WSDL 并调用成功；不占主线资源。 | | | 已完成 | CXF `/ws` 已发布，Spring Security 放行 |
 | API-03 | 接口 | Java RMI 远程调用演示（新增） | P2 | 阶段3 | 基于 Java RMI（反射/代理机制）暴露轻量只读边缘查询服务与客户端调用演示（如工单/设备状态只读查询）；若第2-3周已单独验收可保留为轻量演示模块。 | RMI Registry 启动正常，客户端远程调用返回真实业务数据，不阻塞核心 HTTP/REST 主线。 | | | 已完成 | `mes.rmi.*` 配置 + OrderQueryService |
@@ -67,9 +67,9 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | CACHE-00 | 缓存 | Memcached 基础缓存接入 | P0 | 阶段1 | 部署 Memcached 并用它缓存至少一个高频主数据（物料主数据/字典），满足课程“用 Memcached 缓存频繁访问数据”的原文要求。 | Memcached 可连通；命中与回源均有日志；停掉 Memcached 后业务自动回落数据库不报错。 | | | 已完成 | 字典主数据走 `Caffeine → Memcached → DB`；实测 8082 命中 `HIT L2(Memcached)`、8083 回源 DB 日志；`docker stop ktg-memcached` 后自动打 WARN 降级并回源数据库、接口仍 200；见 Batch4 |
 | CACHE-01 | 缓存 | L1+L2 两级缓存接入 | P0 | 阶段1 | Caffeine(L1) + Redis(L2)，接入高频查询主数据。 | 基于基线，核心查询 P95 下降 >=40%；命中率看板可查。 | BASE-05 | | 已完成 | 接入设备台账列表与大屏区域聚合；整体 P95 56.32→28.56ms（-49.3%），设备列表 P95 50.24→8.72ms（-82.6%），命中率 99.9%；统计端点 `/mes/optimization/cache/stats`（看板本体归 CACHE-06）；见 Batch4 |
-| CACHE-02 | 缓存 | 缓存三大问题防护 | P1 | 阶段3 | 空值/布隆过滤器(穿透)；逻辑过期/SETNX(击穿)；随机 TTL(雪崩)。 | 高并发查无数据，DB 不挂；热点过期瞬间仅一请求回源。 | CACHE-01 | | 待开发 | |
+| CACHE-02 | 缓存 | 缓存三大问题防护 | P1 | 阶段3 | 空值/布隆过滤器(穿透)；逻辑过期/SETNX(击穿)；随机 TTL(雪崩)。 | 高并发查无数据，DB 不挂；热点过期瞬间仅一请求回源。 | CACHE-01 | | 已完成 | `MesCacheManager`：① 穿透——空结果写 `###MES_CACHE_NULL###`（默认 59~60s），实测第二次查不存在字典类型返回 `NULL-HIT` 且不回源；② 击穿——同键 `loadLocks` 单飞 + 双检，并发只放行一个回源；③ 雪崩——TTL ±10% 随机抖动；见 Batch7 |
 | CACHE-03 | 缓存 | 一致性双删策略 | P0 | 阶段1 | 事务提交后删缓存，核心业务延迟 500ms 二次删除。 | 修改后 1 秒内可见新值；并发无脏读；日志有双删记录。 | | | 已完成 | `MesCacheManager` 新增 `evictAfterCommit`/`clearAfterCommit`：有事务时 `afterCommit` 执行、无事务立即执行；第 1 次删 L1+L2，守护线程延迟 500ms 第 2 次补偿删。设备台账（add/edit/remove/import）与字典（类型/数据增删改）写路径全部接入。实测设备改名后 5/5 轮即时可见（读 21~56ms）；40 次并发写 + 3 读线程 5161 采样，>1s 陈旧 0 条、最大陈旧 0ms；日志 `[cache] 双删 ... 第1次/第2次` 间隔 500ms；压测 P95 28.94ms 无回退；见 Batch5 |
-| CACHE-04 | 缓存 | 多级缓存失效广播 | P1 | 阶段3 | Redis Pub/Sub 广播，通知多实例清理 Caffeine。 | 实例 A 改数据，实例 B 的 L1 缓存在 100ms 内失效。 | CACHE-01 | | 待开发 | |
+| CACHE-04 | 缓存 | 多级缓存失效广播 | P1 | 阶段3 | Redis Pub/Sub 广播，通知多实例清理 Caffeine。 | 实例 A 改数据，实例 B 的 L1 缓存在 100ms 内失效。 | CACHE-01 | | 已完成 | 新增 `MesCacheInvalidationSubscriber` + `MesCacheBroadcastConfig`，频道 `mes:cache:evict`，按 origin 忽略自身消息；设备台账修改实测 backend2 发布后 backend/backend3 分别在 15ms/21ms 收到并清理（第二次双删广播 2ms）；见 Batch7 |
 | CACHE-05 | 缓存 | Memcached 可插拔 | P1 | 阶段3 | 部署 Memcached，提供 `mes.cache.provider` 无缝切换（PPT 指定推荐缓存工具，若验收检查需保留）。 | 修改配置重启后切换底层，业务不受影响，现场可演示。 | CACHE-01 | | 待开发 | CACHE-00 先落基础接入，本条负责“可插拔抽象” |
 | CACHE-06 | 缓存 | 预热与命中率看板 | P1 | 阶段3 | 启动时预热；展示命中率、Key 数、内存、热点 Key。 | 看板命中率>=90%，低于 70% 标红；支持手工触发预热。 | OPS-01 | | 待开发 | |
 
@@ -78,7 +78,7 @@
 | 编号 | 模块 | 功能名称 | 优先级 | 阶段 | 功能描述 | 验收标准 (AC) | 依赖 | 负责人 | 状态 | 证据/备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | DB-01 | 读写分离 | MySQL 主从半同步 | P0 | 阶段1 | 一主两从，GTID，ROW 格式 binlog，半同步复制。 | 双线程 Yes；GTID 一致；主库写后从库可查；**本机若无独立实例，须在 AC 中注明“同实例双库模拟 + compose 内真实主从配置”，并给出 `SHOW REPLICA STATUS` 证据或替代说明**。 | | | 已完成 | 容器内真实一主两从：双线程 Yes、GTID `…:1-1065` 三节点一致、半同步 `clients=2`、219 表/23 行数据一致；本机 `j2eedb` 未写入（回滚源） |
-| DB-02 | 读写分离 | 动态数据源自动路由 | P0 | 阶段1 | SELECT 走从库。事务内、FOR UPDATE、写后读强制走主库。 | 日志确认路由正确；锁查询不被误路由到从库；**须提供可回放的探针输出与路由日志截图**。 | DB-01 | | 部分完成 | 已实现读走从库、事务内强制主库；`FOR UPDATE` 专项用例待补 |
+| DB-02 | 读写分离 | 动态数据源自动路由 | P0 | 阶段1 | SELECT 走从库。事务内、FOR UPDATE、写后读强制走主库。 | 日志确认路由正确；锁查询不被误路由到从库；**须提供可回放的探针输出与路由日志截图**。 | DB-01 | | 已完成 | `/mes/optimization/db/routing`：4 次读在 `e81930aea9c0`/`990e51cde596` 两个从库交替；`transactionRead`、`forUpdate` 均落主库 `b6ac008eb9ee`。修复 `DataSourceAspect`：事务方法在 doBegin 取连接时 `isActualTransactionActive()` 仍为 false，原实现会把事务连接绑到从库（实测 1290 super-read-only），现改为事务方法一律压主库；见 Batch7 |
 | DB-03 | 读写分离 | 延迟监控与降级 | P1 | 阶段3 | 延迟>2 秒切回主库，恢复后按滞回阈值切回。 | 制造延迟切回无报错；延迟恢复不来回抖动。 | DB-02 | | 待开发 | |
 | DB-04 | 读写分离 | 主库故障演练 | P1 | 阶段3 | 模拟主库宕机，验证半同步降级异步、写失败提示、自动恢复。 | 输出演练报告；页面提示明确；恢复后主从复制正常。 | DB-01 | | 待开发 | 报告产出见 DOC-02 |
 | DB-05 | 读写分离 | 路由验证探针接口 | P1 | 阶段2 | 提供只读探针接口，返回当前连接实际使用的库名、端口、主机与关键表行数，用于现场证明读写分离生效。 | 连续 N 次读请求能在两个从库间轮询；主库读固定落 master；接口可被评委直接调用。 | DB-02 | | 已完成 | **新增（v1.2）**，`/mes/optimization/db/routing` 实测在两个容器从库（13307/13308）间交替，主库读固定落 13306 |
@@ -89,7 +89,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | LB-01 | 负载均衡 | 无状态后端多实例 | P0 | 阶段1 | 3 实例，JWT+Redis 共享会话，文件走 MinIO。 | 请求随机落机器，登录态保持。 | BASE-01 | | 部分完成 | 三实例实测（8080/8082/8083，8081 被 VMware vmnat 占用）：同一 token 轮询三实例全部 200；文件仍落本地 `upload`，`MinioUtil` 未接入上传链路 |
 | LB-02 | 负载均衡 | Nginx 核心代理 | P0 | 阶段1 | 配置 upstream，支持 WebSocket 长连接（Upgrade 头）。 | 大屏保持 1 小时不断开。 | LB-01 | | 已完成 | `docker/lb/nginx.conf`：三实例轮询、`X-Upstream` 回显、`/websocket/` Upgrade + 3600s 超时；实测 `101` 且心跳回 `OK`（1 小时挂机录屏待 UI-02 完成后补） |
-| LB-03 | 负载均衡 | 算法切换与限流 | P1 | 阶段2 | 三种算法切换；limit_req 限制高频接口。 | 超阈值返回 429 状态码。 | LB-02 | | 待开发 | |
+| LB-03 | 负载均衡 | 算法切换与限流 | P1 | 阶段2 | 三种算法切换；limit_req 限制高频接口。 | 超阈值返回 429 状态码。 | LB-02 | | 已完成 | `docker/lb/nginx.conf`：`limit_req_zone rate=20r/s` + `burst=40 nodelay` + `limit_req_status 429`；upstream 注释 least_conn/ip_hash 一行切换。实测 300 并发：`{"200":44,"429":256}`；见 Batch7 |
 | LB-04 | 负载均衡 | 健康检查与故障摘除 | P1 | 阶段2 | max_fails + /actuator/health。 | 停掉后端实例，Nginx 自动摘除。 | LB-01 | | 待开发 | |
 | LB-05 | 负载均衡 | 定时任务分布式锁 | P1 | 阶段2 | Redisson/SETNX 加锁防多实例重复执行。 | 三台机器同时跑，定时任务仅执行一次。 | CACHE-01 | | 待开发 | |
 | LB-06 | 负载均衡 | 压测脚本与容量报告 | P1 | 阶段3 | 编写 JMeter/k6 脚本进行压测。 | 输出 QPS、P95、错误率报告并留痕；**补多用户测试：30 个账号并发登录，请求分散到 3 实例且登录态保持**。 | LB-03 | | 待开发 | AC 强化（v1.2），对应课程“多用户测试”原文 |

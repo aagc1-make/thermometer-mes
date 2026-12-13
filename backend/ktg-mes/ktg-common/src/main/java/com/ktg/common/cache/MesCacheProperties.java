@@ -48,6 +48,71 @@ public class MesCacheProperties
     /** 双删补偿延迟（毫秒），事务提交后第二次删除的等待时间（CACHE-03） */
     private long doubleDeleteDelayMs = 500L;
 
+    /** 默认 L2 提供者：redis / memcached，切换后业务无感知（CACHE-05 可插拔） */
+    private String provider = "redis";
+
+    /** 空值缓存时间（秒），防止缓存穿透（CACHE-02） */
+    private long nullTtlSeconds = 60L;
+
+    /** TTL 随机抖动比例（0.1 表示 ±10%），防止缓存雪崩（CACHE-02） */
+    private double ttlJitterRatio = 0.1D;
+
+    /** 缓存击穿保护：同一键并发回源只放行一个请求（CACHE-02） */
+    private boolean singleFlightEnabled = true;
+
+    /** 多实例 L1 失效广播开关（CACHE-04） */
+    private boolean broadcastEnabled = true;
+
+    public String getProvider()
+    {
+        return provider;
+    }
+
+    public void setProvider(String provider)
+    {
+        this.provider = provider;
+    }
+
+    public long getNullTtlSeconds()
+    {
+        return nullTtlSeconds;
+    }
+
+    public void setNullTtlSeconds(long nullTtlSeconds)
+    {
+        this.nullTtlSeconds = nullTtlSeconds;
+    }
+
+    public double getTtlJitterRatio()
+    {
+        return ttlJitterRatio;
+    }
+
+    public void setTtlJitterRatio(double ttlJitterRatio)
+    {
+        this.ttlJitterRatio = ttlJitterRatio;
+    }
+
+    public boolean isSingleFlightEnabled()
+    {
+        return singleFlightEnabled;
+    }
+
+    public void setSingleFlightEnabled(boolean singleFlightEnabled)
+    {
+        this.singleFlightEnabled = singleFlightEnabled;
+    }
+
+    public boolean isBroadcastEnabled()
+    {
+        return broadcastEnabled;
+    }
+
+    public void setBroadcastEnabled(boolean broadcastEnabled)
+    {
+        this.broadcastEnabled = broadcastEnabled;
+    }
+
     public boolean isEnabled()
     {
         return enabled;

@@ -16,13 +16,17 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.core.domain.AjaxResult;
+import com.ktg.common.degrade.DegradeSwitch;
+import com.ktg.mes.optimization.degrade.DegradeCoordinator;
 import com.ktg.mes.optimization.async.AsyncTaskRegistry;
 import com.ktg.mes.optimization.async.OrderAsyncTaskService;
 import com.ktg.mes.optimization.db.DbRoutingProbeService;
+import com.ktg.mes.optimization.diag.EnvSelfCheckService;
 import com.ktg.mes.optimization.doc.JFreeChartService;
 import com.ktg.mes.optimization.doc.PoiDocumentService;
 import com.ktg.mes.optimization.screen.ScreenRegionService;
@@ -61,10 +65,26 @@ public class OptimizationController
     @Autowired
     private MesCacheManager mesCacheManager;
 
+    @Autowired
+    private EnvSelfCheckService envSelfCheckService;
+
+    @Autowired
+    private DegradeCoordinator degradeCoordinator;
+
     @GetMapping("/health")
+    @PreAuthorize("permitAll()")
     public AjaxResult health()
     {
         return AjaxResult.success("OK");
+    }
+
+    /**
+     * 环境自检（BASE-06）：一次请求输出 DB 主从、Redis、Memcached、RabbitMQ、Neo4j 连通状态
+     */
+    @GetMapping("/env/check")
+    public AjaxResult envCheck()
+    {
+        return AjaxResult.success(envSelfCheckService.check());
     }
 
     /**
@@ -77,7 +97,8 @@ public class OptimizationController
     }
 
     /**
-     * 读写分离探针（DB-01）：连续 4 次读请求应在两个从节点之间轮询，主库读固定落 master
+     * 读写分离探针（DB-01 / DB-02）：连续 4 次读请求应在两个从节点之间轮询，
+     * 主库读、事务内读、FOR UPDATE 锁查询必须固定落 master
      */
     @GetMapping("/db/routing")
     public AjaxResult dbRouting()
@@ -90,7 +111,27 @@ public class OptimizationController
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("master", dbRoutingProbeService.readFromMaster());
         data.put("slaveReads", slaveReads);
+        data.put("transactionRead", dbRoutingProbeService.readInTransaction());
+        data.put("forUpdate", dbRoutingProbeService.selectForUpdate());
         return AjaxResult.success(data);
+    }
+
+    /**
+     * 降级总闸（BASE-03）：GET 查看状态，POST 一键开关缓存/读写分离/图库/MQ
+     */
+    @GetMapping("/degrade")
+    public AjaxResult degrade()
+    {
+        return AjaxResult.success(DegradeSwitch.snapshot());
+    }
+
+    @PostMapping("/degrade")
+    public AjaxResult setDegrade(@RequestParam(required = false) Boolean cache,
+            @RequestParam(required = false) Boolean slaveRead,
+            @RequestParam(required = false) Boolean graph,
+            @RequestParam(required = false) Boolean mq)
+    {
+        return AjaxResult.success(degradeCoordinator.update(cache, slaveRead, graph, mq));
     }
 
     @GetMapping("/screen/region")

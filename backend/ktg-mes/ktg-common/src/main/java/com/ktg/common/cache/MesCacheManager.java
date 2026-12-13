@@ -9,10 +9,12 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
@@ -24,15 +26,19 @@ import javax.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.DigestUtils;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Expiry;
 import com.ktg.common.core.redis.RedisCache;
+import com.ktg.common.degrade.DegradeSwitch;
 
 import net.spy.memcached.AddrUtil;
 import net.spy.memcached.ConnectionFactoryBuilder;
@@ -55,6 +61,12 @@ public class MesCacheManager
     private static final Logger log = LoggerFactory.getLogger(MesCacheManager.class);
 
     private static final String REDIS_PREFIX = "mes:cache:";
+
+    /** 多实例 L1 失效广播频道（CACHE-04） */
+    public static final String EVICT_CHANNEL = "mes:cache:evict";
+
+    /** 空值占位符：用于缓存穿透防护，命中后直接返回 null 且不回源（CACHE-02） */
+    private static final String NULL_MARKER = "###MES_CACHE_NULL###";
 
     /** L2 存储位置 */
     public enum L2
@@ -92,6 +104,19 @@ public class MesCacheManager
     /** 双删补偿线程（CACHE-03），守护线程，不阻塞应用退出 */
     private ScheduledExecutorService doubleDeleteScheduler;
 
+    /** 当前实例标识，用于广播时忽略自身消息 */
+    private final String instanceId = UUID.randomUUID().toString();
+
+    /** 击穿保护：同一键只允许一个线程回源（CACHE-02） */
+    private final ConcurrentMap<String, Object> loadLocks = new ConcurrentHashMap<>();
+
+    /** 失效广播发布者（CACHE-04），Redis 不可用时不阻断业务 */
+    @Autowired(required = false)
+    @Lazy
+    private StringRedisTemplate stringRedisTemplate;
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     @PostConstruct
     public void init()
     {
@@ -126,7 +151,7 @@ public class MesCacheManager
                 })
                 .build();
 
-        if (!properties.isEnabled())
+        if (!cacheActive())
         {
             log.warn("[cache] mes.cache.enabled=false，多级缓存已关闭，所有查询直接回源数据库");
             return;
@@ -183,25 +208,28 @@ public class MesCacheManager
     }
 
     /**
-     * 读取缓存，未命中时回源（默认 L2 为 Redis，即 CACHE-01 的 Caffeine + Redis 两级缓存）。
+     * 读取缓存，未命中时回源（L2 由 mes.cache.provider 决定，默认 Redis）。
      */
     public <T> T get(String cacheName, String key, long ttlSeconds, Supplier<T> loader)
     {
-        return get(cacheName, key, ttlSeconds, L2.REDIS, loader);
+        return get(cacheName, key, ttlSeconds, defaultL2(), loader);
     }
 
     /**
      * 读取缓存，未命中时回源并回填。
      *
+     * <p>CACHE-02 防护：空结果缓存 {@link #NULL_MARKER} 防穿透；同键并发只放行一个回源防击穿；
+     * 写入 TTL 加随机抖动防雪崩。</p>
+     *
      * @param cacheName 缓存名（用于统计与批量失效）
      * @param key       业务键
      * @param ttlSeconds 存活时间（秒）
      * @param l2        二级缓存位置
-     * @param loader    回源逻辑（数据库查询），返回 null 表示不缓存
+     * @param loader    回源逻辑（数据库查询），返回 null 时按穿透防护缓存空值
      */
     public <T> T get(String cacheName, String key, long ttlSeconds, L2 l2, Supplier<T> loader)
     {
-        if (!properties.isEnabled())
+        if (!cacheActive())
         {
             return loader.get();
         }
@@ -212,18 +240,60 @@ public class MesCacheManager
         Object value = getIfPresentInternal(cacheName, fullKey, counter, true);
         if (value != null)
         {
-            return cast(value);
+            return unwindNull(cacheName, key, value);
         }
 
         long begin = System.nanoTime();
         counter.dbLoads.increment();
+        if (!properties.isSingleFlightEnabled())
+        {
+            return loadAndFill(cacheName, key, ttlSeconds, l2, loader, begin);
+        }
+        Object lock = loadLocks.computeIfAbsent(fullKey, k -> new Object());
+        try
+        {
+            synchronized (lock)
+            {
+                // 双检：等锁期间可能已被其他线程回填（CACHE-02 击穿保护）
+                Object cached = getIfPresentInternal(cacheName, fullKey, counter, false);
+                if (cached != null)
+                {
+                    log.info("[cache] 击穿保护 cache={} key={} 复用并发回填结果", cacheName, key);
+                    return unwindNull(cacheName, key, cached);
+                }
+                return loadAndFill(cacheName, key, ttlSeconds, l2, loader, begin);
+            }
+        }
+        finally
+        {
+            loadLocks.remove(fullKey, lock);
+        }
+    }
+
+    private <T> T loadAndFill(String cacheName, String key, long ttlSeconds, L2 l2, Supplier<T> loader, long begin)
+    {
         T loaded = loader.get();
         log.info("[cache] MISS cache={} key={} -> 回源DB cost={}ms", cacheName, key, costMillis(begin));
-        if (loaded != null)
+        if (loaded == null)
+        {
+            putNull(cacheName, key, l2);
+        }
+        else
         {
             put(cacheName, key, loaded, ttlSeconds, l2);
         }
         return loaded;
+    }
+
+    /** 空值占位符命中：返回 null 且不再回源（CACHE-02 穿透防护） */
+    private <T> T unwindNull(String cacheName, String key, Object value)
+    {
+        if (isNullMarker(value))
+        {
+            log.info("[cache] NULL-HIT cache={} key={}（空值命中，不回源）", cacheName, key);
+            return null;
+        }
+        return cast(value);
     }
 
     /**
@@ -231,11 +301,12 @@ public class MesCacheManager
      */
     public Object getIfPresent(String cacheName, String key)
     {
-        if (!properties.isEnabled())
+        if (!cacheActive())
         {
             return null;
         }
-        return getIfPresentInternal(cacheName, cacheName + ":" + key, counter(cacheName), true);
+        Object value = getIfPresentInternal(cacheName, cacheName + ":" + key, counter(cacheName), true);
+        return isNullMarker(value) ? null : value;
     }
 
     private Object getIfPresentInternal(String cacheName, String fullKey, CacheCounter counter, boolean infoLog)
@@ -281,11 +352,11 @@ public class MesCacheManager
     }
 
     /**
-     * 只写缓存（默认 L2 为 Redis）。
+     * 只写缓存（L2 由 mes.cache.provider 决定）。
      */
     public void put(String cacheName, String key, Object value, long ttlSeconds)
     {
-        put(cacheName, key, value, ttlSeconds, L2.REDIS);
+        put(cacheName, key, value, ttlSeconds, defaultL2());
     }
 
     /**
@@ -293,7 +364,7 @@ public class MesCacheManager
      */
     public void put(String cacheName, String key, Object value, long ttlSeconds, L2 l2)
     {
-        if (!properties.isEnabled())
+        if (!cacheActive())
         {
             return;
         }
@@ -303,23 +374,96 @@ public class MesCacheManager
             return;
         }
         String fullKey = cacheName + ":" + key;
-        putL1(fullKey, value, ttlSeconds);
+        long effectiveTtl = jitter(ttlSeconds);
+        putL1(fullKey, value, effectiveTtl);
         if (l2 == L2.MEMCACHED)
         {
-            putMemcached(fullKey, value, ttlSeconds);
+            putMemcached(fullKey, value, effectiveTtl);
         }
         else
         {
-            putRedis(fullKey, value, ttlSeconds);
+            putRedis(fullKey, value, effectiveTtl);
         }
     }
 
     /**
-     * 失效单个键（L1 与两层 L2 一起清理，避免脏数据）。
+     * 空结果也写缓存，避免同一个不存在的键反复穿透到数据库（CACHE-02）。
+     */
+    private void putNull(String cacheName, String key, L2 l2)
+    {
+        long ttl = jitter(properties.getNullTtlSeconds());
+        String fullKey = cacheName + ":" + key;
+        putL1(fullKey, NULL_MARKER, ttl);
+        if (l2 == L2.MEMCACHED)
+        {
+            putMemcached(fullKey, NULL_MARKER, ttl);
+        }
+        else
+        {
+            putRedis(fullKey, NULL_MARKER, ttl);
+        }
+        log.info("[cache] 穿透防护 cache={} key={} 空值已缓存 {}s", cacheName, key, ttl);
+    }
+
+    private boolean isNullMarker(Object value)
+    {
+        return NULL_MARKER.equals(value);
+    }
+
+    /**
+     * TTL 随机抖动（CACHE-02 雪崩防护）：同一批缓存不会在同一秒集体过期。
+     */
+    private long jitter(long ttlSeconds)
+    {
+        double ratio = properties.getTtlJitterRatio();
+        if (ttlSeconds <= 0 || ratio <= 0)
+        {
+            return ttlSeconds;
+        }
+        double factor = 1 + ThreadLocalRandom.current().nextDouble(-ratio, ratio);
+        return Math.max(1L, Math.round(ttlSeconds * factor));
+    }
+
+    /**
+     * 缓存是否生效：配置开关与降级总闸同时为真（BASE-03）。
+     */
+    private boolean cacheActive()
+    {
+        return properties.isEnabled() && DegradeSwitch.isCacheEnabled();
+    }
+
+    /**
+     * 默认 L2 提供者（CACHE-05）：mes.cache.provider=memcached 时切到 Memcached，业务代码无需改动。
+     */
+    public L2 defaultL2()
+    {
+        return "memcached".equalsIgnoreCase(properties.getProvider()) ? L2.MEMCACHED : L2.REDIS;
+    }
+
+    /**
+     * 失效单个键（L1 与两层 L2 一起清理，并广播到其他实例，避免脏数据）。
      */
     public void evict(String cacheName, String key)
     {
-        if (!properties.isEnabled())
+        evictLocal(cacheName, key);
+        broadcast(cacheName, key, false);
+    }
+
+    /**
+     * 按缓存名批量失效（本地 + 广播到其他实例）。
+     */
+    public void clear(String cacheName)
+    {
+        clearLocal(cacheName);
+        broadcast(cacheName, "*", true);
+    }
+
+    /**
+     * 仅清理本机缓存（广播消息处理时调用，避免回环广播）。
+     */
+    public void evictLocal(String cacheName, String key)
+    {
+        if (!cacheActive())
         {
             return;
         }
@@ -330,11 +474,11 @@ public class MesCacheManager
     }
 
     /**
-     * 按缓存名批量失效。
+     * 仅批量清理本机缓存（广播消息处理时调用）。
      */
-    public void clear(String cacheName)
+    public void clearLocal(String cacheName)
     {
-        if (!properties.isEnabled())
+        if (!cacheActive())
         {
             return;
         }
@@ -358,7 +502,7 @@ public class MesCacheManager
         {
             log.warn("[cache] 清理 Redis 缓存失败 cache={}：{}", cacheName, e.getMessage());
         }
-        Set<String> tracked = memcachedKeys.remove(cacheName);
+        Set<String> tracked = memcachedKeys.get(cacheName);
         if (tracked != null)
         {
             for (String key : tracked)
@@ -367,6 +511,36 @@ public class MesCacheManager
             }
         }
         log.info("[cache] 缓存已清理 cache={}", cacheName);
+    }
+
+    /**
+     * 发布失效广播（CACHE-04）：其他实例收到后只清自己的 Caffeine L1，L2 已由发起方删除。
+     */
+    private void broadcast(String cacheName, String key, boolean clearAll)
+    {
+        if (!properties.isBroadcastEnabled() || stringRedisTemplate == null)
+        {
+            return;
+        }
+        try
+        {
+            Map<String, Object> message = new LinkedHashMap<>();
+            message.put("cache", cacheName);
+            message.put("key", key);
+            message.put("clear", clearAll);
+            message.put("origin", instanceId);
+            stringRedisTemplate.convertAndSend(EVICT_CHANNEL, MAPPER.writeValueAsString(message));
+            log.info("[cache] 失效广播 cache={} key={} clear={}", cacheName, key, clearAll);
+        }
+        catch (Exception e)
+        {
+            log.warn("[cache] 失效广播失败 cache={} key={}：{}", cacheName, key, e.getMessage());
+        }
+    }
+
+    public String getInstanceId()
+    {
+        return instanceId;
     }
 
     // ==================== CACHE-03 双删一致性 ====================
@@ -397,7 +571,7 @@ public class MesCacheManager
 
     private void runAfterCommit(Runnable action)
     {
-        if (!properties.isEnabled())
+        if (!cacheActive())
         {
             return;
         }
@@ -456,7 +630,9 @@ public class MesCacheManager
     public Map<String, Object> stats()
     {
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("enabled", properties.isEnabled());
+        data.put("enabled", cacheActive());
+        data.put("configEnabled", properties.isEnabled());
+        data.put("provider", properties.getProvider());
         data.put("l1", mapOf(
                 "type", "Caffeine",
                 "size", l1 == null ? 0 : l1.estimatedSize(),

@@ -180,6 +180,16 @@ mes:
     # L2：写 Memcached（课程指定工具 CACHE-00）
     memcached-enabled: ${MES_CACHE_MEMCACHED_ENABLED:true}
     memcached-servers: ${MES_CACHE_MEMCACHED_SERVERS:127.0.0.1:11211}
+    # 默认 L2 提供者：redis / memcached，切换后业务代码无需改动（CACHE-05 可插拔）
+    provider: ${MES_CACHE_PROVIDER:redis}
+    # 空值缓存秒数，防缓存穿透（CACHE-02）
+    null-ttl-seconds: ${MES_CACHE_NULL_TTL:60}
+    # TTL 随机抖动比例，0.1 表示 ±10%，防缓存雪崩（CACHE-02）
+    ttl-jitter-ratio: ${MES_CACHE_TTL_JITTER:0.1}
+    # 同键并发回源只放行一个请求，防缓存击穿（CACHE-02）
+    single-flight-enabled: ${MES_CACHE_SINGLE_FLIGHT:true}
+    # 多实例 L1 失效广播（CACHE-04）
+    broadcast-enabled: ${MES_CACHE_BROADCAST:true}
     # 单次操作超时，超过即判定不可用并降级
     memcached-op-timeout-ms: 300
     # 底层不可用后的冷却时间（毫秒）

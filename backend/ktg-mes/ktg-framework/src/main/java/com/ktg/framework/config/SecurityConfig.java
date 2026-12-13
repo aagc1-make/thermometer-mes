@@ -124,6 +124,8 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
                 .antMatchers("/print/client/getAll").anonymous()
                 .antMatchers("/system/autocode/get/**").permitAll()
                 .antMatchers("/mobile/print/printerconfig/*").permitAll()
+                // 环境健康探针：供 Docker healthcheck / Nginx 探活使用，不携带 JWT（BASE-01）
+                .antMatchers("/mes/optimization/health").permitAll()
                 // Dify 回调用当前问答生成的一次性凭证鉴权。
                 .antMatchers(HttpMethod.POST, "/mes/ai/dify/callback").permitAll()
                 // 除上面外的所有请求全部需要鉴权认证

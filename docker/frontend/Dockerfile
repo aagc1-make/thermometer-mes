@@ -6,7 +6,7 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /build
 COPY ktg-mes-ui/package*.json ./
-RUN npm install --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm install --no-audit --no-fund
 COPY ktg-mes-ui/ ./
 ENV NODE_OPTIONS=--openssl-legacy-provider
 RUN npm run build:prod
