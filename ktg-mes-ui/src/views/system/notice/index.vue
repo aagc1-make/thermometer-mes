@@ -172,9 +172,11 @@
 
 <script>
 import { listNotice, getNotice, delNotice, addNotice, updateNotice } from "@/api/system/notice";
+import Editor from "@/components/Editor";
 
 export default {
   name: "Notice",
+  components: { Editor },
   dicts: ['sys_notice_status', 'sys_notice_type'],
   data() {
     return {

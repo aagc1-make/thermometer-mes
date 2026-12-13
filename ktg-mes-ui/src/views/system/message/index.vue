@@ -230,9 +230,10 @@
 <script>
 import {listMessage, getMessage, delMessage, addMessage, updateMessage, allRead} from "@/api/system/message";
 import UserSingleSelect from "@/components/userSelect/single.vue"
+import Editor from "@/components/Editor";
 export default {
   name: "Message",
-  components: {UserSingleSelect},
+  components: {UserSingleSelect, Editor},
   dicts: ['sys_message_type', 'sys_message_status','sys_message_level'],
   data() {
     return {

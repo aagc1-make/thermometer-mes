@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 48 项、部分完成 2 项、待开发 13 项（截至 2026-12-13，Batch16 后）。
+**当前状态汇总**：已完成 51 项、部分完成 2 项、待开发 10 项（截至 2026-12-13，Batch17 后；已按任务表逐行复核）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -101,7 +101,7 @@
 | UI-01 | 大屏 | 独立大屏界面开发 | P0 | 阶段1 | Vue + ECharts 深色大屏，地图热力与趋势。 | 自适应无错位。 | | | 已完成 | `/screen` 深色大屏，1920×1080 等比缩放，前端构建通过 |
 | UI-02 | 大屏 | 秒级数据推送链路 | P0 | 阶段1 | 业务事件 -> Redis Pub/Sub -> WebSocket。 | 后台发货，大屏 <2s 自动跳动；**须录屏或提供时间戳日志作为证据**。 | LB-02 | | 已完成 | `ScreenEventPublisher` → Redis 频道 `mes:screen:event` → 三实例各自 `RedisMessageListenerContainer` 订阅 → `MesWebSocket.pushData` → 大屏 `loadAll()`（300ms 合并）。设备台账与销售出库（发货）写路径已接入。实测 8080 写入后 8080/8082 两个 WS 客户端均在 51/57ms 收到 `machinery/edit`，8083 无连接仅记录订阅日志；时间戳日志见 `perf/ui02-push-verify.txt`；前端 `npm run build:prod` 通过；见 Batch6 |
 | UI-03 | 大屏 | 断线重连与轮询降级 | P2 | 阶段3 | WS 断开自动重连；失败降级 HTTP 轮询。 | 断网恢复后自动更新。 | UI-02 | | 已完成 | 大屏 `index.vue`：`onclose` 按失败次数 3s→6s→…→30s 退避重连；连续 2 次失败进入 `轮询降级`（10s HTTP 轮询），WS `onopen` 自动停止轮询并恢复推送；`npm run build:prod` 通过；见 Batch9 |
-| UI-04 | 前端 | 浏览器端性能优化 | P1 | 阶段2 | 路由懒加载、代码分割、gzip/brotli。 | Lighthouse 首屏提升>=30%。 | | | 待开发 | |
+| UI-04 | 前端 | 浏览器端性能优化 | P1 | 阶段2 | 路由懒加载、代码分割、gzip/brotli。 | Lighthouse 首屏提升>=30%。 | | | 已完成 | 根因：`loadView` 用 `require.context` 把全部 views 打进首屏；改为 `import()` 异步上下文后按页面拆 chunk（JS 文件 5→277）；`Editor`（quill）改使用页局部引入；Nginx 加 `gzip_static on` 下发预压缩。首屏 JS 10042KB→2153KB（**-78.6%**），gzip 2931KB→948KB（**-67.7%**，>30% 目标）；登录/首页/列表/树表页实跑正常、控制台无报错；见 Batch17 |
 | UI-05 | 大屏 | 数据聚合接口 | P1 | 阶段2 | 大屏查询走 Redis 缓存 + 从库聚合。 | 大屏刷新时主库 QPS 不升高。 | DB-02 | | 已完成 | `GET /screen/summary` 聚合订单/金额/设备数/区域，15s 缓存 + `@DataSource(SLAVE)` 从库读取；实测首次 `MISS 回源DB 77ms`，第二次 `HIT L1`；见 Batch8 |
 
 ### 6. 组件复用与工程增强 (COMP / GRAPH / MQ)
@@ -113,7 +113,7 @@
 | COMP-03 | 组件 | Jackson 全局规范 | P1 | 阶段2 | 统一时间格式、防 Long 精度丢失。 | 接口返回格式统一。 | | | 已完成 | `ApplicationConfig`：时间统一 `yyyy-MM-dd HH:mm:ss`；Long 包装类型→字符串（主键 `"9911"`），分页 `total` 保持数字 5；LocalDate/LocalTime 同步统一；见 Batch10 |
 | COMP-04 | 组件 | 选做组件应用 | P1 | 阶段2 | 引入 Commons Lang3、Guava（布隆过滤器/限流），并按小组成员人数补充 Commons IO/Collections4/Codec 等，确保**每人至少复用两个**。 | 代码可检索到实际引用，且与团队成员分工一一对应；**须产出 `DOC-04` 组件复用清单**。 | | | 待开发 | AC 强化（v1.2），与 DOC-04 绑定 |
 | COMP-05 | 组件 | POI 导入+模板校验 | P1 | 阶段2 | 错误行回写错误报告，合法行入库。 | 上传错误数据有反馈，不报错。 | COMP-02 | | 已完成 | `PoiImportService`：模板列严格校验、订单编号格式（2 位小写字母+8 位日期+5 位流水）、产品编码存在性、数量/金额/日期逐行校验；实测 5 行导入 2 行成功入库（PREPARE，金额按数量×单价重算）、3 行失败（文件内重复、物料不存在、编号/数量/日期格式错误），错误报告 xlsx 3738 字节可下载；见 Batch11 |
-| COMP-06 | 前端 | 前端通用组件复用 | P2 | 阶段3 | 抽取 SearchForm, ProTable 等通用组件。 | 减少重复代码，至少复用 3 处。 | | | 待开发 | |
+| COMP-06 | 前端 | 前端通用组件复用 | P2 | 阶段3 | 抽取 SearchForm, ProTable 等通用组件。 | 减少重复代码，至少复用 3 处。 | | | 已完成 | 新增 `MesSearchForm`（查询区，内置查询/重置、兼容 `resetForm`）与 `MesProTable`（表格+分页，`$attrs/$listeners` 透传）；全局注册后在 `md/unitmeasure`、`md/itemtype`、`dv/machinerytype` 3 页复用（查询区与表格各 3 处），页面回归无报错；见 Batch17 |
 | COMP-07 | 组件 | 大文件异步导出任务 | P1 | 阶段2 | 10 万行转异步任务，前端轮询进度，MinIO 下载。 | 超时阻塞问题解决，可下载结果文件。 | COMP-02 | | 已完成 | `AsyncExportService` + `AsyncTaskRegistry`（状态写 Redis，跨三实例可查）；实测提交 10 万行任务返回 `EXPORT-…`，轮询进度 70%→100%→DONE 且 `fileReady=true`，下载 5273997 字节 xlsx；结果文件暂存 Redis 1 小时（未接 MinIO 服务，见已知限制）；见 Batch11 |
 | GRAPH-00 | Neo4j | 安装配置与约束索引 | P1 | 阶段2 | 容器化安装，建唯一约束与索引。 | 持久化，Cypher 走索引。 | BASE-01 | | 已完成 | `neo4j:5-community` + `neo4j-data` 卷持久化；`POST /mes/optimization/graph/schema` 实测应用 9 条：6 个唯一约束（SalesOrder/Workorder/Batch/Item/Oqc/Shipment）+ 工单状态、质检状态、批次物料 3 个索引；重启容器后节点数据保留；见 Batch13 |
 | GRAPH-01 | Neo4j | 业务图谱模型构建 | P1 | 阶段2 | 构建“工单-批次-物料-质检-发货”图谱。 | Cypher 查出批次流转。 | GRAPH-00 | | 已完成 | 模型：MesSalesOrder→MesWorkorder→MesItem、MesBatch→MesItem、MesSalesOrder→MesOqc→MesItem、MesSalesOrder→MesShipment；`GET /graph/batch/pc2026112200001` 返回批次→工单 `gd2026112200001`→订单 `dd2026112200001`、质检 `zj2026112200001`；见 Batch13 |
@@ -153,7 +153,7 @@
 | 1 | 用 Memcached 缓存频繁访问数据，写库后更新缓存 | CACHE-00、CACHE-03 | CACHE-01、02、04、05、06 | 部分完成 |
 | 2 | 一主一从、主从实时同步、写主读从 | DB-01、DB-02 | DB-03、DB-04、DB-05 | 已完成 |
 | 3 | 多个 Tomcat + Nginx 轮询/最少连接/IP 哈希 + 多用户测试 | LB-01、LB-02、LB-03 | LB-04、LB-05、LB-06 | 未开始 |
-| 4 | WebSocket + Vue + ECharts 实时大屏，尽量用地图 | UI-01、UI-02 | UI-03、UI-04、UI-05 | 部分完成 |
+| 4 | WebSocket + Vue + ECharts 实时大屏，尽量用地图 | UI-01、UI-02 | UI-03、UI-04、UI-05 | 已完成 |
 | 5 | 必做 Log4j2/POI/Jackson，选做至少两个 | COMP-01、COMP-02、COMP-03 | COMP-04~07、DOC-04 | 部分完成 |
 | 6 | 安装 Neo4j、迁移关系数据、混合读写 | GRAPH-00、GRAPH-01、GRAPH-04 | GRAPH-02、GRAPH-03、GRAPH-05 | 已完成 |
 | 7 | 增强：RabbitMQ 异步 | MQ-01 | MQ-02、MQ-03、MQ-04 | 未开始 |

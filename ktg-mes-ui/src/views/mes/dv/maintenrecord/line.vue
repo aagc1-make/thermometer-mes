@@ -117,6 +117,7 @@
 <script>
 import { listMaintenrecordline, getMaintenrecordline, delMaintenrecordline, addMaintenrecordline, updateMaintenrecordline } from "@/api/mes/dv/maintenrecordline";
 import DvSubjectSelect from "@/components/dvsubjectSelect/single.vue";
+import Editor from "@/components/Editor";
 export default {
   name: "Maintenrecordline",
   props:{
@@ -124,7 +125,7 @@ export default {
     recordId: null,
   },
   dicts: ['dv_cm_result_status'],
-  components:{ DvSubjectSelect },
+  components:{ DvSubjectSelect, Editor },
   data() {
     return {
       // 遮罩层

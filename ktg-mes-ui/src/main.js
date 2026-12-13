@@ -32,8 +32,10 @@ import Pagination from "@/components/Pagination";
 import RightToolbar from "@/components/RightToolbar"
 // 列表页统一查询区
 import QueryBar from "@/components/QueryBar"
-// 富文本组件
-import Editor from "@/components/Editor"
+// COMP-06：列表页通用查询表单与表格容器
+import MesSearchForm from "@/components/MesSearchForm"
+import MesProTable from "@/components/MesProTable"
+// UI-04：富文本 Editor（含 quill）改为使用页按需引入，避免进入首屏 app chunk
 // 文件上传组件
 import FileUpload from "@/components/FileUpload"
 // 图片上传组件
@@ -73,7 +75,8 @@ Vue.component('DictTag', DictTag)
 Vue.component('Pagination', Pagination)
 Vue.component('RightToolbar', RightToolbar)
 Vue.component('QueryBar', QueryBar)
-Vue.component('Editor', Editor)
+Vue.component('MesSearchForm', MesSearchForm)
+Vue.component('MesProTable', MesProTable)
 Vue.component('FileUpload', FileUpload)
 Vue.component('ImageUpload', ImageUpload)
 Vue.component('ImagePreview', ImagePreview)

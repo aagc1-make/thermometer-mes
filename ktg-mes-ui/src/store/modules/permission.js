@@ -145,31 +145,20 @@ export function filterDynamicRoutes(routes) {
 
 export const loadView = (view) => {
   // 菜单里的 component 有两种写法：`mes/qc/iqc/index` 和 `mes/qc/batchtrace/index.vue`（带后缀），
-  // 统一归一化后再探测/加载，否则带 `.vue` 的菜单会被误判为「文件不存在」而显示 404。
+  // 统一归一化后再按需加载。
+  // UI-04：这里必须用 import() 动态导入（异步上下文），webpack 才会按页面拆 chunk；
+  // 早期用 require.context 先探测文件再 require，会把全部 views 同步打进首屏 app chunk。
   const v = String(view || '')
     .replace(/^\/+/, '')
     .replace(/\.vue$/i, '')
 
-  // 用 require.context 拿到精确的键（带 .vue 后缀）。
-  // 注意：不能拼不带后缀的地址去动态加载，webpack 上下文只认带后缀的键，
-  // 否则运行时报 "Cannot find module '@/views/xxx/index'"，导航会失败（URL 变了但页面不切换）。
-  let key = null
-  try {
-    const ctx = require.context('@/views', true, /\.vue$/)
-    const candidates = [`./${v}.vue`, `./${v}/index.vue`]
-    key = ctx.keys().find(k => candidates.indexOf(k) !== -1) || null
-  } catch (e) {
-    key = null
-  }
-
-  // 防御：组件文件不存在时回退到 404，避免整次导航失败（如 iot/model/index）
-  if (!key) {
-    console.warn(`[router] 组件不存在，已回退到 404：@/views/${v}`)
-    return (resolve) => require(['@/views/error/404'], resolve)
-  }
-
-  const rel = key.replace(/^\.\//, '')
-  return (resolve) => require([`@/views/${rel}`], resolve)
+  return () => import(/* webpackChunkName: "view-[request]" */ `@/views/${v}.vue`)
+    .catch(() => import(/* webpackChunkName: "view-[request]" */ `@/views/${v}/index.vue`))
+    .catch(() => {
+      // 防御：组件文件不存在时回退到 404，避免整次导航失败（如 iot/model/index）
+      console.warn(`[router] 组件不存在，已回退到 404：@/views/${v}`)
+      return import('@/views/error/404')
+    })
 }
 
 export default permission
