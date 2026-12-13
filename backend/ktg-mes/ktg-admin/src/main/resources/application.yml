@@ -209,6 +209,11 @@ mes:
       recovery-checks: ${MES_DB_REPLICA_RECOVERY_CHECKS:2}
       # 检测间隔（毫秒）
       check-interval-ms: ${MES_DB_REPLICA_CHECK_INTERVAL:5000}
+  # 日志分析（OPS-03）：本地日志目录 + 其他实例内网地址（逗号分隔）
+  log:
+    analysis:
+      dir: ${MES_LOG_DIR:logs}
+    peers: ${MES_LOG_PEERS:}
   # 优化功能：异步任务线程池
   async:
     core-pool-size: 4

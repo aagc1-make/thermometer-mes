@@ -36,6 +36,10 @@ import com.ktg.mes.optimization.doc.PoiDocumentService;
 import com.ktg.mes.optimization.doc.PoiImportService;
 import com.ktg.mes.optimization.doc.SxssfExportService;
 import com.ktg.mes.optimization.lock.DistributedJobDemo;
+import com.ktg.mes.optimization.monitor.LogAggregationService;
+import com.ktg.mes.optimization.monitor.LogAnalysisService;
+import com.ktg.mes.optimization.monitor.MetricsService;
+import com.ktg.mes.optimization.monitor.SlowSqlService;
 import com.ktg.mes.optimization.screen.ScreenRegionService;
 import com.ktg.mes.optimization.screen.ScreenSummaryService;
 import com.ktg.mes.wm.domain.WmSalesOrder;
@@ -103,6 +107,18 @@ public class OptimizationController
 
     @Autowired
     private AsyncExportService asyncExportService;
+
+    @Autowired
+    private MetricsService metricsService;
+
+    @Autowired
+    private SlowSqlService slowSqlService;
+
+    @Autowired
+    private LogAnalysisService logAnalysisService;
+
+    @Autowired
+    private LogAggregationService logAggregationService;
 
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
@@ -386,6 +402,103 @@ public class OptimizationController
     {
         Map<String, Object> task = asyncTaskRegistry.get(taskId);
         return task == null ? AjaxResult.error("任务不存在") : AjaxResult.success(task);
+    }
+
+    /**
+     * Prometheus 抓取端点（OPS-01）：JVM / HTTP QPS / Druid 连接池
+     */
+    @ApiOperation("Prometheus 指标：JVM / HTTP QPS / Druid 连接池")
+    @GetMapping(value = "/metrics", produces = "text/plain;charset=UTF-8")
+    public ResponseEntity<String> prometheusMetrics()
+    {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("text/plain; version=0.0.4; charset=UTF-8"));
+        return new ResponseEntity<>(metricsService.prometheus(), headers, HttpStatus.OK);
+    }
+
+    /**
+     * JSON 版指标（OPS-01）：便于前端或现场直接查看
+     */
+    @ApiOperation("JSON 指标：JVM / HTTP QPS / Druid 连接池")
+    @GetMapping("/monitor/metrics")
+    public AjaxResult monitorMetrics()
+    {
+        return AjaxResult.success(metricsService.snapshot());
+    }
+
+    /**
+     * 慢 SQL TopN（OPS-02）：阈值 1000ms
+     */
+    @ApiOperation("慢 SQL TopN：读取 Druid StatFilter 统计，阈值 1000ms")
+    @GetMapping("/monitor/slow-sql")
+    public AjaxResult slowSql(@RequestParam(value = "top", defaultValue = "10") int top)
+    {
+        return AjaxResult.success(slowSqlService.top(top));
+    }
+
+    /**
+     * 慢 SQL 采样探针（OPS-02 演示用）：执行 1~3 秒查询，供现场验证采集链路
+     */
+    @ApiOperation("慢 SQL 采样探针：执行 1~3 秒查询后查看 TopN")
+    @PostMapping("/monitor/slow-sql/probe")
+    public AjaxResult slowSqlProbe(@RequestParam(value = "seconds", defaultValue = "1.2") double seconds)
+    {
+        return AjaxResult.success(slowSqlService.probe(seconds));
+    }
+
+    /**
+     * 日志检索（OPS-03）：按 traceId / 关键字 / 级别过滤
+     */
+    @ApiOperation("日志检索：按 traceId / 关键字 / 级别过滤（聚合三实例）")
+    @GetMapping("/monitor/logs/search")
+    public AjaxResult searchLogs(@RequestParam(value = "traceId", required = false) String traceId,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "level", required = false) String level,
+            @RequestParam(value = "limit", defaultValue = "50") int limit)
+    {
+        return AjaxResult.success(logAggregationService.search(traceId, keyword, level, limit));
+    }
+
+    /**
+     * 单实例日志检索（OPS-03）：供其他实例内网聚合调用
+     */
+    @ApiOperation("单实例日志检索（供内网聚合调用）")
+    @GetMapping("/monitor/logs/local-search")
+    public AjaxResult searchLocalLogs(@RequestParam(value = "traceId", required = false) String traceId,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "level", required = false) String level,
+            @RequestParam(value = "limit", defaultValue = "50") int limit)
+    {
+        return AjaxResult.success(logAnalysisService.search(traceId, keyword, level, limit));
+    }
+
+    /**
+     * 日志 TopN（OPS-03）：错误消息 TopN 或 traceId 活跃度 TopN（聚合三实例）
+     */
+    @ApiOperation("日志 TopN：错误消息或 traceId 出现次数排行（聚合三实例）")
+    @GetMapping("/monitor/logs/top")
+    public AjaxResult topLogs(@RequestParam(value = "type", defaultValue = "error") String type,
+            @RequestParam(value = "top", defaultValue = "10") int top)
+    {
+        if ("traceId".equalsIgnoreCase(type))
+        {
+            return AjaxResult.success(logAggregationService.topTraces(top));
+        }
+        return AjaxResult.success(logAggregationService.topErrors(top));
+    }
+
+    @ApiOperation("单实例错误 TopN（供内网聚合调用）")
+    @GetMapping("/monitor/logs/local-top-errors")
+    public AjaxResult localTopErrors(@RequestParam(value = "top", defaultValue = "10") int top)
+    {
+        return AjaxResult.success(logAnalysisService.topErrors(top));
+    }
+
+    @ApiOperation("单实例 traceId TopN（供内网聚合调用）")
+    @GetMapping("/monitor/logs/local-top-traces")
+    public AjaxResult localTopTraces(@RequestParam(value = "top", defaultValue = "10") int top)
+    {
+        return AjaxResult.success(logAnalysisService.topTraces(top));
     }
 
     private List<WmSalesOrder> orders()

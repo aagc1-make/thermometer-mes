@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 33 项、部分完成 2 项、待开发 28 项（截至 2026-12-13，Batch11 后）。
+**当前状态汇总**：已完成 37 项、部分完成 2 项、待开发 24 项（截至 2026-12-13，Batch12 后）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -53,7 +53,7 @@
 | BASE-01 | 容器化 | Docker Compose 一键编排 | P0 | 阶段1 | 编写 Dockerfile 与 Compose，配置健康检查与依赖（以容器化+多实例集群满足“微服务+容器云化”课程要求）。 | 一条命令拉起全部服务；3 实例正常启动；日志无报错；**答辩口径固定为“容器化 + 3 无状态实例 + Nginx 前置”**，能被追问服务边界/网关/配置中心时自圆其说。 | | | 已完成 | `docker compose up -d --build` 一条命令拉起：mysql 主从×3(13306/13307/13308)+redis+memcached+rabbitmq+neo4j+backend/backend2/backend3+frontend，全部 Up（3 后端均 healthy）；Nginx upstream 轮询三实例，`X-Upstream` 依次回显 `172.18.0.9/10/11`；`/websocket/mes` 经 Nginx 返回 101；见 Batch7 |
 | BASE-02 | 工程 | Flyway 版本化迁移 | P1 | 阶段1 | 废弃独立 init.sql，用 Flyway 管理建表与基础数据。 | 环境重建时表结构与数据自动就绪，可追踪历史版本；**既有库启动只打基线、不改数据**。 | | | 已完成 | V1/V2/V3 迁移，空库 `applied 3 migrations`，既有库 `baselined version 3` |
 | BASE-03 | 工程 | 降级总闸与配置开关 | P1 | 阶段2 | 提供统一开关，支持一键关闭缓存/读写分离/图库/MQ。 | 演示现场关停组件，业务自动走本地兜底，无需改代码。 | BASE-01 | | 已完成 | `DegradeSwitch` + `DegradeCoordinator`（Redis Hash `mes:degrade:switch`，1s 轮询对齐三实例）；`GET/POST /mes/optimization/degrade`。实测关闭 cache+slaveRead 后 18080/18082/18083 状态一致为 OFF，4 次读全部落主库 `b6ac008eb9ee`，完成后可一键恢复 ON；见 Batch7 |
-| BASE-04 | 工程 | 演示数据一键重置 | P1 | 阶段3 | 编写脚本一键清空并注入演示基础数据。 | 1 分钟内完成重置，重复执行结果一致，不破坏版本记录。 | BASE-02 | | 待开发 | |
+| BASE-04 | 工程 | 演示数据一键重置 | P1 | 阶段3 | 编写脚本一键清空并注入演示基础数据。 | 1 分钟内完成重置，重复执行结果一致，不破坏版本记录。 | BASE-02 | | 已完成 | `scripts/reset-demo-data.ps1` + `scripts/demo-seed-data.sql`（185 张业务表的基线快照，仅排除 `sys_*/qrtz_*/gen_*/flyway_*`）；实测连续两次重置均为 6.48s / 6.28s，结束后 `wm_sales_order=2`、`pro_workorder=2`、`md_item=1017`、`dv_machinery=5`，`flyway_schema_history` 行数前后均为 1；见 Batch12 |
 | BASE-05 | 工程 | 性能基线采集 | P0 | 阶段1 | 改造前采集 QPS、P95、慢 SQL、CPU/内存，形成基线报告。 | 输出基线报告，注明数据量、机器配置、压测脚本；**慢 SQL Top10 与 CPU/内存曲线一并留存**。 | | | 已完成 | `perf/baseline-result.md`：TPS 309.87 / P95 25.53ms / 错误率 0% |
 | BASE-06 | 工程 | 环境自检与健康探针 | P2 | 阶段2 | 汇总 DB/Redis/MQ/Neo4j 连通性与版本，提供一个自检端点。 | 一键输出各组件连通状态；故障时明确指出是哪个组件。 | BASE-01 | | 已完成 | `GET /mes/optimization/env/check` 实测输出 6 项：mysql-master `j2eedb@b6ac008eb9ee:3306 (8.0.46)` UP、mysql-slave `@e81930aea9c0:3306` UP、redis `PONG (7.4.12)` UP、memcached UP、rabbitmq SKIP（`spring.rabbitmq.enabled=false`）、neo4j SKIP（未配置 URL），汇总 `4/6 UP`；见 Batch7 |
 | API-01 | 接口 | OpenAPI / Swagger | P1 | 阶段2 | 引入 Knife4j/SpringDoc 生成 RESTful 接口文档。 | 在线可查阅并调试；覆盖 screen/graph/export/monitor 接口。 | | | 已完成 | Springfox OAS3（`swagger.enabled=true`），`OptimizationController` 增加 `@Api`/`@ApiOperation`；实测 `/prod-api/v3/api-docs` 149 条路径，含 14 条 optimization（screen/cache/db/doc/chart/monitor），Swagger UI 200；见 Batch10 |
@@ -130,9 +130,9 @@
 
 | 编号 | 模块 | 功能名称 | 优先级 | 阶段 | 功能描述 | 验收标准 (AC) | 依赖 | 负责人 | 状态 | 证据/备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| OPS-01 | 运维 | 基础监控接入 | P1 | 阶段2 | Actuator + Prometheus + Grafana。 | 展示 JVM、QPS、Druid 连接池状态。 | BASE-01 | | 待开发 | |
-| OPS-02 | 运维 | 慢 SQL 与延迟告警 | P1 | 阶段2 | 拦截 >1s 慢 SQL 展示 Top10；延迟告警。 | 面板高亮展示；记录慢日志。 | OPS-01 | | 待开发 | |
-| OPS-03 | 运维 | 日志分析平台 | P1 | 阶段3 | 按 traceId/接口/错误码检索，输出 TopN。 | 快速定位错误及慢请求。 | COMP-01 | | 待开发 | |
+| OPS-01 | 运维 | 基础监控接入 | P1 | 阶段2 | Actuator + Prometheus + Grafana。 | 展示 JVM、QPS、Druid 连接池状态。 | BASE-01 | | 已完成 | 离线仓库无 actuator/micrometer，改用 JDK MXBean + 自建采集：`GET /mes/optimization/metrics`（Prometheus 文本，JVM 堆/线程/GC/uptime、`mes_http_qps_10s`、Druid active/idle/wait/connect/error）与 `/monitor/metrics`（JSON）；实测 20 次订单查询后 `totalRequests=22`、`qpsLast10s=2`、`topPaths` 统计订单列表 20 次，Druid 主库/两从库 3 个池全部上报；见 Batch12 |
+| OPS-02 | 运维 | 慢 SQL 与延迟告警 | P1 | 阶段2 | 拦截 >1s 慢 SQL 展示 Top10；延迟告警。 | 面板高亮展示；记录慢日志。 | OPS-01 | | 已完成 | Druid StatFilter `slow-sql-millis=1000` + `log-slow-sql=true`；`GET /monitor/slow-sql?top=10` 返回 `thresholdMs=1000,totalSql=29,slowSqlCount=1`，Top1 为 `SELECT SLEEP(?)` 1201ms（由 `POST /monitor/slow-sql/probe?seconds=1.2` 现场采样），同时 `sys-error.log` 写入 `slow sql 1201 millis`；见 Batch12 |
+| OPS-03 | 运维 | 日志分析平台 | P1 | 阶段3 | 按 traceId/接口/错误码检索，输出 TopN。 | 快速定位错误及慢请求。 | COMP-01 | | 已完成 | `LogAnalysisService` 读 `sys-info.log/sys-error.log` 尾部 2MB；`LogAggregationService` 经 `MES_LOG_PEERS` 内网拉取另外两个实例的 `/monitor/logs/local-search`，合并后返回；实测 18000 请求 `/monitor/logs/search?traceId=0ba19dd7d62d4996` 命中 1 行，`instances` 显示 local + backend + backend2 三实例均 UP（共扫描 391 行）；`/monitor/logs/top?type=traceId` 输出 traceId 排行，`type=error` 输出错误 TopN；见 Batch12 |
 | OPS-04 | 运维 | 瓶颈分析与优化报告 | P1 | 阶段4 | 压测前后对比，JVM/慢 SQL/火焰图分析报告。 | 输出正式文档，包含优化结论。 | LB-06 | | 待开发 | 正式产出见 DOC-03 |
 | OPS-05 | 运维 | 告警通知渠道 | P1 | 阶段3 | 对接飞书/邮件 Webhook，超阈值自动触达。 | 制造告警可收到飞书/邮件通知。 | OPS-02 | | 待开发 | |
 | QA-01 | 测试 | 核心链路测试回归 | P1 | 阶段3 | 针对 P0/P1 功能编写用例并回归。 | 通过率 100%，无阻断级缺陷；**P0 未全部完成时不得判定为通过**。 | 全部 P0 | | 待开发 | AC 强化（v1.2） |
@@ -158,7 +158,7 @@
 | 6 | 安装 Neo4j、迁移关系数据、混合读写 | GRAPH-00、GRAPH-01、GRAPH-04 | GRAPH-02、03、05 | 未开始 |
 | 7 | 增强：RabbitMQ 异步 | MQ-01 | MQ-02、MQ-03、MQ-04 | 未开始 |
 | 8 | 增强：微服务 + 容器云化 | BASE-01 | LB-01、BASE-06 | 部分完成 |
-| 9 | 增强：日志分析 + 性能瓶颈分析 | COMP-01、OPS-01、OPS-02 | OPS-03、OPS-04、OPS-05、DOC-01~03 | 未开始 |
+| 9 | 增强：日志分析 + 性能瓶颈分析 | COMP-01、OPS-01、OPS-02 | OPS-03、OPS-04、OPS-05、DOC-01~03 | 部分完成 |
 
 ## 附录 B：下一批执行顺序（P0 优先）
 
