@@ -113,6 +113,20 @@
             <artifactId>commons-pool2</artifactId>
         </dependency>
 
+        <!-- 本地一级缓存（CACHE-01，Java 8 兼容版本） -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+            <version>2.9.3</version>
+        </dependency>
+
+        <!-- Memcached 客户端（CACHE-00） -->
+        <dependency>
+            <groupId>net.spy</groupId>
+            <artifactId>spymemcached</artifactId>
+            <version>2.12.3</version>
+        </dependency>
+
         <!-- 解析客户端操作系统、浏览器等 -->
         <dependency>
             <groupId>eu.bitwalker</groupId>

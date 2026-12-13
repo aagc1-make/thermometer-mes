@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>MES 业务知识图谱 - GRAPH-03</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft YaHei", system-ui, sans-serif; background: #0b1220; color: #e5edf7; }
+  header { padding: 14px 20px; background: #111c31; border-bottom: 1px solid #1f2f4a; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0 12px 0 0; font-weight: 600; }
+  input, button { border-radius: 6px; border: 1px solid #2b3f5f; background: #16223a; color: #e5edf7; padding: 7px 10px; font-size: 13px; }
+  input { min-width: 300px; }
+  button { cursor: pointer; background: #1d4ed8; border-color: #1d4ed8; }
+  button.ghost { background: #16223a; border-color: #2b3f5f; }
+  button:hover { filter: brightness(1.12); }
+  #bar { display: flex; gap: 18px; padding: 10px 20px; font-size: 13px; background: #0e1830; border-bottom: 1px solid #1f2f4a; flex-wrap: wrap; }
+  #bar b { color: #7dd3fc; }
+  .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+  .ok { background: #064e3b; color: #6ee7b7; }
+  .warn { background: #7c2d12; color: #fdba74; }
+  #stage { position: relative; height: calc(100vh - 118px); }
+  canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  #legend { position: absolute; left: 14px; bottom: 14px; background: rgba(17,28,49,.9); border: 1px solid #1f2f4a; border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.9; }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; }
+  #error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: #7f1d1d; padding: 8px 14px; border-radius: 6px; font-size: 13px; display: none; max-width: 80%; }
+  #detail { position: absolute; right: 14px; top: 14px; width: 300px; background: rgba(17,28,49,.95); border: 1px solid #1f2f4a; border-radius: 8px; padding: 12px 14px; font-size: 13px; display: none; line-height: 1.8; }
+  #detail h3 { margin: 0 0 6px; font-size: 14px; color: #7dd3fc; }
+  #detail code { color: #fbbf24; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MES 业务知识图谱</h1>
+  <input id="token" placeholder="登录 token（登录 MES 后自动读取 Cookie Admin-Token）" />
+  <button id="load">加载图谱</button>
+  <button id="import" class="ghost">全量导入 Neo4j</button>
+  <input id="batch" placeholder="批次号，如 pc2026112200001" />
+  <button id="trace" class="ghost">溯源批次</button>
+</header>
+
+<div id="bar">
+  <span>数据来源：<b id="source">-</b></span>
+  <span>节点：<b id="nodeCount">0</b></span>
+  <span>关系：<b id="edgeCount">0</b></span>
+  <span id="stateWrap" class="badge ok" style="display:none"></span>
+  <span>提示：拖拽节点可调整布局，点击节点查看详情</span>
+</div>
+
+<div id="stage">
+  <canvas id="canvas"></canvas>
+  <div id="legend">
+    <div><i style="background:#38bdf8"></i>销售订单 MesSalesOrder</div>
+    <div><i style="background:#a78bfa"></i>生产工单 MesWorkorder</div>
+    <div><i style="background:#f59e0b"></i>批次 MesBatch</div>
+    <div><i style="background:#34d399"></i>物料 MesItem</div>
+    <div><i style="background:#f472b6"></i>质检 MesOqc</div>
+    <div><i style="background:#94a3b8"></i>发货 MesShipment</div>
+  </div>
+  <div id="detail"></div>
+  <div id="error"></div>
+</div>
+
+<script>
+(function () {
+  var API = '/prod-api/mes/optimization/graph';
+  var COLORS = {
+    MesSalesOrder: '#38bdf8', MesWorkorder: '#a78bfa', MesBatch: '#f59e0b',
+    MesItem: '#34d399', MesOqc: '#f472b6', MesShipment: '#94a3b8'
+  };
+  var canvas = document.getElementById('canvas');
+  var ctx = canvas.getContext('2d');
+  var tokenInput = document.getElementById('token');
+  var errorBox = document.getElementById('error');
+  var nodes = [], edges = [], byId = {}, dragging = null, dpr = window.devicePixelRatio || 1;
+  var highlight = {};
+
+  function cookieToken() {
+    var match = document.cookie.match(/(?:^|;\s*)Admin-Token=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+  function currentToken() {
+    var value = tokenInput.value.trim();
+    if (value) { return value; }
+    var fromCookie = cookieToken();
+    if (fromCookie) { tokenInput.value = fromCookie; return fromCookie; }
+    return '';
+  }
+  function request(url, options) {
+    var token = currentToken();
+    if (!token) { return Promise.reject(new Error('缺少 token：请先在 MES 系统登录，或手动粘贴 token')); }
+    options = options || {};
+    options.headers = Object.assign({ 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }, options.headers || {});
+    return fetch(url, options).then(function (r) { return r.json(); }).then(function (json) {
+      if (json.code !== 200) { throw new Error(json.msg || ('接口返回 ' + json.code)); }
+      return json.data;
+    });
+  }
+  function fail(message) {
+    errorBox.textContent = message;
+    errorBox.style.display = 'block';
+    setTimeout(function () { errorBox.style.display = 'none'; }, 6000);
+  }
+
+  function resize() {
+    var rect = canvas.parentNode.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function layout(list, links) {
+    var width = canvas.parentNode.clientWidth, height = canvas.parentNode.clientHeight;
+    var centerX = width / 2, centerY = height / 2, radius = Math.min(width, height) * 0.34;
+    var groups = {};
+    list.forEach(function (node) {
+      if (!groups[node.label]) { groups[node.label] = []; }
+      groups[node.label].push(node);
+    });
+    var labels = Object.keys(groups), step = (Math.PI * 2) / Math.max(labels.length, 1);
+    labels.forEach(function (label, index) {
+      var angle = step * index, cx = centerX + Math.cos(angle) * radius, cy = centerY + Math.sin(angle) * radius;
+      groups[label].forEach(function (node, i) {
+        var offset = (Math.PI * 2) / Math.max(groups[label].length, 1) * i;
+        var r = 40 + (groups[label].length > 8 ? 46 : 18);
+        node.x = cx + Math.cos(offset) * r;
+        node.y = cy + Math.sin(offset) * r;
+        node.vx = 0; node.vy = 0;
+      });
+    });
+    // 边弹簧力 + 节点斥力，迭代 220 次得到稳定布局
+    var iterations = 220;
+    for (var it = 0; it < iterations; it++) {
+      for (var i = 0; i < links.length; i++) {
+        var a = byId[links[i].source], b = byId[links[i].target];
+        if (!a || !b) { continue; }
+        var dx = b.x - a.x, dy = b.y - a.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        var force = (dist - 120) * 0.012;
+        var fx = dx / dist * force, fy = dy / dist * force;
+        a.vx += fx; a.vy += fy; b.vx -= fx; b.vy -= fy;
+      }
+      for (var p = 0; p < list.length; p++) {
+        for (var q = p + 1; q < list.length; q++) {
+          var n1 = list[p], n2 = list[q];
+          var ddx = n2.x - n1.x, ddy = n2.y - n1.y, d2 = ddx * ddx + ddy * ddy || 1;
+          if (d2 > 90000) { continue; }
+          var rep = 900 / d2;
+          n1.vx -= ddx * rep; n1.vy -= ddy * rep;
+          n2.vx += ddx * rep; n2.vy += ddy * rep;
+        }
+      }
+      for (var k = 0; k < list.length; k++) {
+        var n = list[k];
+        n.x = Math.max(30, Math.min(width - 30, n.x + n.vx));
+        n.y = Math.max(30, Math.min(height - 30, n.y + n.vy));
+        n.vx *= 0.72; n.vy *= 0.72;
+      }
+    }
+  }
+
+  function draw() {
+    var width = canvas.parentNode.clientWidth, height = canvas.parentNode.clientHeight;
+    ctx.clearRect(0, 0, width, height);
+    ctx.lineWidth = 1;
+    edges.forEach(function (edge) {
+      var a = byId[edge.source], b = byId[edge.target];
+      if (!a || !b) { return; }
+      var active = highlight[edge.source] || highlight[edge.target];
+      ctx.strokeStyle = active ? 'rgba(250,204,21,.9)' : 'rgba(120,150,190,.28)';
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    });
+    nodes.forEach(function (node) {
+      var radius = node.label === 'MesSalesOrder' ? 11 : (node.label === 'MesItem' ? 8 : 9);
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS[node.label] || '#cbd5e1';
+      ctx.fill();
+      if (highlight[node.id]) {
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 1;
+      }
+      if (node.label === 'MesSalesOrder' || node.label === 'MesWorkorder' || nodes.length <= 60) {
+        ctx.fillStyle = 'rgba(226,232,240,.92)';
+        ctx.font = '11px "Microsoft YaHei"';
+        ctx.fillText(node.code, node.x + radius + 3, node.y + 3);
+      }
+    });
+  }
+
+  function render(data) {
+    nodes = (data.nodes || []).map(function (node, index) {
+      return { id: node.id, label: node.label, code: node.code, name: node.name, x: 0, y: 0, vx: 0, vy: 0, index: index };
+    });
+    edges = data.edges || [];
+    byId = {};
+    nodes.forEach(function (node) { byId[node.id] = node; });
+    highlight = {};
+    layout(nodes, edges);
+    resize();
+    document.getElementById('source').textContent = data.source;
+    document.getElementById('nodeCount').textContent = nodes.length;
+    document.getElementById('edgeCount').textContent = edges.length;
+    var badge = document.getElementById('stateWrap');
+    badge.style.display = 'inline-block';
+    if (data.source === 'neo4j') {
+      badge.className = 'badge ok';
+      badge.textContent = 'Neo4j 在线';
+    } else {
+      badge.className = 'badge warn';
+      badge.textContent = 'Neo4j 不可用，已回退 MySQL';
+    }
+    if (data.fallbackReason) { fail(data.fallbackReason); }
+  }
+
+  function load() {
+    return request(API + '/overview').then(render).catch(function (e) { fail(e.message); });
+  }
+
+  function nodeAt(x, y) {
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      var node = nodes[i], dx = node.x - x, dy = node.y - y;
+      if (dx * dx + dy * dy <= 196) { return node; }
+    }
+    return null;
+  }
+
+  function localPoint(event) {
+    var rect = canvas.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  canvas.addEventListener('mousedown', function (event) {
+    var point = localPoint(event), node = nodeAt(point.x, point.y);
+    if (node) { dragging = node; canvas.style.cursor = 'grabbing'; }
+  });
+  canvas.addEventListener('mousemove', function (event) {
+    if (!dragging) { return; }
+    var point = localPoint(event);
+    dragging.x = point.x; dragging.y = point.y;
+    draw();
+  });
+  window.addEventListener('mouseup', function () {
+    dragging = null; canvas.style.cursor = 'grab';
+  });
+  canvas.addEventListener('click', function (event) {
+    var point = localPoint(event), node = nodeAt(point.x, point.y);
+    if (!node) { return; }
+    highlight = {};
+    highlight[node.id] = true;
+    edges.forEach(function (edge) {
+      if (edge.source === node.id) { highlight[edge.target] = true; }
+      if (edge.target === node.id) { highlight[edge.source] = true; }
+    });
+    var box = document.getElementById('detail');
+    box.style.display = 'block';
+    box.innerHTML = '<h3>' + node.label + '</h3>编码：<code>' + node.code + '</code><br>名称：' + node.name
+      + '<br>关联：' + Object.keys(highlight).length + ' 个节点';
+    draw();
+  });
+
+  document.getElementById('load').addEventListener('click', load);
+  document.getElementById('import').addEventListener('click', function () {
+    request(API + '/import', { method: 'POST' }).then(function (data) {
+      var counts = data.mysqlCounts, text = [];
+      Object.keys(counts).forEach(function (key) { text.push(key + '=' + counts[key]); });
+      alert('导入完成：' + text.join('，') + '\n对账一致：' + data.reconciled + '，耗时 ' + data.elapsedMs + 'ms');
+      return load();
+    }).catch(function (e) { fail(e.message); });
+  });
+  document.getElementById('trace').addEventListener('click', function () {
+    var code = document.getElementById('batch').value.trim();
+    if (!code) { fail('请输入批次号'); return; }
+    request(API + '/batch/' + encodeURIComponent(code)).then(function (data) {
+      highlight = {};
+      ['MesBatch:' + data.batchCode, 'MesWorkorder:' + data.workorderCode,
+       'MesSalesOrder:' + data.salesOrderCode, 'MesItem:' + data.itemGraphCode].forEach(function (id) {
+        if (id.split(':')[1]) { highlight[id] = true; }
+      });
+      (data.oqcCodes || []).forEach(function (oqc) { highlight['MesOqc:' + oqc] = true; });
+      var box = document.getElementById('detail');
+      box.style.display = 'block';
+      box.innerHTML = '<h3>批次溯源（' + data.source + '）</h3>'
+        + '批次：<code>' + (data.batchCode || '-') + '</code><br>'
+        + '物料：<code>' + (data.itemCode || '-') + '</code> ' + (data.itemName || '') + '<br>'
+        + '工单：<code>' + (data.workorderCode || '-') + '</code> ' + (data.workorderName || '') + '<br>'
+        + '订单：<code>' + (data.salesOrderCode || '-') + '</code><br>'
+        + '质检：<code>' + (data.oqcCodes || []).join(', ') + '</code>'
+        + (data.fallbackReason ? '<br><span style="color:#fdba74">' + data.fallbackReason + '</span>' : '');
+      draw();
+    }).catch(function (e) { fail(e.message); });
+  });
+  window.addEventListener('resize', resize);
+
+  var fromCookie = cookieToken();
+  if (fromCookie) { tokenInput.value = fromCookie; }
+  resize();
+  if (fromCookie) { load(); }
+})();
+</script>
+</body>
+</html>

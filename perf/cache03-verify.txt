@@ -1,0 +1,22 @@
+CACHE-03 double-delete verification result
+- time: 2026-12-13 09:19:52
+- instance: http://127.0.0.1:8080
+- device: 9911 (code baseline: TG-MC-001)
+
+Sequential visibility (update then read list immediately)
+| round | put ms | read ms | new value visible |
+| --- | --- | --- | --- |
+| 1 | 75.64 | 56.42 | True |
+| 2 | 45.81 | 30.91 | True |
+| 3 | 30.02 | 28.98 | True |
+| 4 | 32.97 | 24.33 | True |
+| 5 | 24.88 | 21.84 | True |
+
+- all sequential rounds visible immediately: True
+
+Concurrent consistency
+- writes: 40, readers: 3, read samples: 5161
+- unparsable samples: 0
+- samples stale more than 1000ms: 0
+- max stale window: 0 ms
+- restored code and read back: TG-MC-001

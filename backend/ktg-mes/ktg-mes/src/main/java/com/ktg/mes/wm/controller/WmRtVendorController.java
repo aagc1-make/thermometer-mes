@@ -4,6 +4,7 @@ import java.util.List;
 import javax.servlet.http.HttpServletResponse;
 
 import com.ktg.common.constant.UserConstants;
+import com.ktg.system.service.CodeSequenceService;
 import com.ktg.mes.wm.domain.WmRtVendorLine;
 import com.ktg.mes.wm.domain.tx.RtVendorTxBean;
 import com.ktg.mes.wm.service.IStorageCoreService;
@@ -50,6 +51,9 @@ public class WmRtVendorController extends BaseController
     @Autowired private PostingLockMapper locks;
     @Autowired
     private IWmRtVendorService wmRtVendorService;
+
+    @Autowired
+    private CodeSequenceService codeSequenceService;
 
     @Autowired
     private IWmRtVendorLineService wmRtVendorLineService;
@@ -124,6 +128,8 @@ public class WmRtVendorController extends BaseController
                 || (wmRtVendor.getStatus()!=null && !UserConstants.ORDER_STATUS_PREPARE.equals(wmRtVendor.getStatus())))
             return AjaxResult.error("新增退供单必须为普通草稿，来源需通过业务流程生成");
         wmRtVendor.setStatus(UserConstants.ORDER_STATUS_PREPARE);
+        // 退货单号由服务端统一取号，忽略前端传入值
+        wmRtVendor.setRtCode(codeSequenceService.ensureCode(UserConstants.CODE_RULE_RT_VENDOR, wmRtVendor.getRtCode()));
         if(UserConstants.NOT_UNIQUE.equals(wmRtVendorService.checkCodeUnique(wmRtVendor))){
             return AjaxResult.error("退货单编号已经存在！");
         }

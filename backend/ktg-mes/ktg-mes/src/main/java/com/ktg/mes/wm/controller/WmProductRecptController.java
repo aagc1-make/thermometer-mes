@@ -128,7 +128,6 @@ public class WmProductRecptController extends BaseController
     /**
      * 上架-库区候选：返回容量、已占用、预占、余量、推荐与混放拦截信息。
      */
-    @PreAuthorize("@ss.hasPermi('mes:wm:productrecpt:list')")
     @GetMapping("/locationOptions")
     public AjaxResult locationOptions(@RequestParam("warehouseId") Long warehouseId,
                                       @RequestParam("lineId") Long lineId,
@@ -145,7 +144,6 @@ public class WmProductRecptController extends BaseController
     /**
      * 上架-库位候选：返回容量、余量、推荐与混放拦截信息。
      */
-    @PreAuthorize("@ss.hasPermi('mes:wm:productrecpt:list')")
     @GetMapping("/areaOptions")
     public AjaxResult areaOptions(@RequestParam("locationId") Long locationId,
                                   @RequestParam("lineId") Long lineId,

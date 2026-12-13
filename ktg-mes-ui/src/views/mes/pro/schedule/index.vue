@@ -297,8 +297,6 @@ export default {
   },
   data() {
     return {
-      //自动生成编码
-      autoGenFlag:false,
       optType: undefined,
       activeProcess: 0,
       // 遮罩层
@@ -509,7 +507,6 @@ export default {
         updateTime: null
       };
       this.activeProcess =0;
-      this.autoGenFlag = false;
       this.resetForm("form");
     },
     //甘特图按钮点击
@@ -660,16 +657,6 @@ export default {
           this.form.clientCode = obj.clientCode;
           this.form.clientName = obj.clientName;
         }
-    },
-    //自动生成编码
-    handleAutoGenChange(autoGenFlag){
-      if(autoGenFlag){
-        genCode('WORKORDER_CODE').then(response =>{
-          this.form.workorderCode = response;
-        });
-      }else{
-        this.form.workorderCode = null;
-      }
     }
   }
 };

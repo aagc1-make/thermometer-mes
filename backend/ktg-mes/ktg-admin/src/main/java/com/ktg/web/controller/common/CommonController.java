@@ -5,6 +5,7 @@ import java.util.List;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import com.ktg.common.config.MinioConfig;
 import com.ktg.common.config.RuoYiConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,6 +79,11 @@ public class CommonController
     {
         try
         {
+            // LB-01：启用对象存储后三实例共用 MinIO，不再各写各的本地磁盘
+            if (MinioConfig.isEnabled())
+            {
+                return minioResult(FileUploadUtils.uploadMinio(file), file.getOriginalFilename());
+            }
             // 上传文件路径
             String filePath = RuoYiConfig.getUploadPath();
             // 上传并返回新文件名称
@@ -112,6 +118,15 @@ public class CommonController
             List<String> originalFilenames = new ArrayList<String>();
             for (MultipartFile file : files)
             {
+                if (MinioConfig.isEnabled())
+                {
+                    AjaxResult single = minioResult(FileUploadUtils.uploadMinio(file), file.getOriginalFilename());
+                    urls.add(String.valueOf(single.get("url")));
+                    fileNames.add(String.valueOf(single.get("fileName")));
+                    newFileNames.add(String.valueOf(single.get("newFileName")));
+                    originalFilenames.add(file.getOriginalFilename());
+                    continue;
+                }
                 // 上传并返回新文件名称
                 String fileName = FileUploadUtils.upload(filePath, file);
                 String url = serverConfig.getUrl() + fileName;
@@ -131,6 +146,27 @@ public class CommonController
         {
             return AjaxResult.error(e.getMessage());
         }
+    }
+
+    /**
+     * 对象存储上传结果：url 为可匿名读取的永久地址，fileName 为桶内对象键
+     */
+    private AjaxResult minioResult(String url, String originalFilename)
+    {
+        String base = MinioConfig.getPublicUrl();
+        if (base.endsWith("/"))
+        {
+            base = base.substring(0, base.length() - 1);
+        }
+        String prefix = base + "/" + FileUploadUtils.getBucketName() + "/";
+        String objectKey = url.startsWith(prefix) ? url.substring(prefix.length()) : FileUtils.getName(url);
+        AjaxResult ajax = AjaxResult.success();
+        ajax.put("url", url);
+        ajax.put("fileName", objectKey);
+        ajax.put("newFileName", FileUtils.getName(objectKey));
+        ajax.put("originalFilename", originalFilename);
+        ajax.put("storage", "minio");
+        return ajax;
     }
 
     /**

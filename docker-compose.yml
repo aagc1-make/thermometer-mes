@@ -1,0 +1,349 @@
+# =====================================================================
+# 红外测温枪 MES · 一键编排（BASE-01）
+#
+#   1) 复制 .env.example 为 .env 并填写密码
+#   2) docker compose up -d --build
+#   3) 前端 http://localhost:${FRONTEND_PORT}/   后端实例 8080/8082/8083（容器内）
+#
+# 应用拓扑：Nginx(frontend) → upstream mes_backend(backend/backend2/backend3)
+#   - 三个后端无状态：JWT + Redis 共享登录态，任意实例都能处理请求
+#   - WebSocket /websocket/ 由 Nginx 透传 Upgrade，大屏可长连
+#   - 仅 backend 执行 Flyway 迁移与开启 RMI，backend2/3 等 backend 健康后再启动
+#
+# 数据库拓扑：mysql-master（写） + mysql-slave1/mysql-slave2（读），GTID + ROW binlog
+# 迁移：后端启动时由 Flyway 自动建表灌数（空库执行 V1/V2，既有库只打基线）
+# =====================================================================
+name: ktg-mes
+
+x-mysql-common: &mysql-common
+  image: mysql:8.0
+  restart: unless-stopped
+  environment:
+    TZ: Asia/Shanghai
+    MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+    MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+    MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+  healthcheck:
+    test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+    interval: 10s
+    timeout: 5s
+    retries: 20
+    start_period: 40s
+
+services:
+  # ------------------------- 一主两从 -------------------------
+  mysql-master:
+    <<: *mysql-common
+    container_name: ktg-mysql-master
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --sync-binlog=1
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-authentication-plugin=mysql_native_password
+      - --binlog-expire-logs-seconds=86400
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MES_DB_NAME:-j2eedb}
+      MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+      MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+    ports:
+      - "${MYSQL_MASTER_PORT:-3306}:3306"
+    volumes:
+      - mysql-master-data:/var/lib/mysql
+      - ./docker/mysql/master-init.sh:/docker-entrypoint-initdb.d/00-replication.sh:ro
+
+  mysql-slave1:
+    <<: *mysql-common
+    container_name: ktg-mysql-slave1
+    command:
+      - --server-id=2
+      - --relay-log=relay-bin
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --read-only=ON
+      # 不要在启动参数里加 --super-read-only：首次初始化会连临时实例一起带上，
+      # 导致 root 密码与复制配置都写不进去（ERROR 1290）。改由 slave-init.sh 用 SET PERSIST 打开。
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-authentication-plugin=mysql_native_password
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_MASTER_HOST: mysql-master
+      MYSQL_MASTER_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+      MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+    ports:
+      - "${MYSQL_SLAVE1_PORT:-3307}:3306"
+    volumes:
+      - mysql-slave1-data:/var/lib/mysql
+      - ./docker/mysql/slave-init.sh:/docker-entrypoint-initdb.d/00-replication.sh:ro
+    depends_on:
+      mysql-master:
+        condition: service_healthy
+
+  mysql-slave2:
+    <<: *mysql-common
+    container_name: ktg-mysql-slave2
+    command:
+      - --server-id=3
+      - --relay-log=relay-bin
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --read-only=ON
+      # 同 slave1：--super-read-only 会破坏首次初始化，交由 slave-init.sh 在复制建立后 SET PERSIST 打开
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-authentication-plugin=mysql_native_password
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_MASTER_HOST: mysql-master
+      MYSQL_MASTER_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_REPLICATION_USER: ${MYSQL_REPLICATION_USER:-repl}
+      MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:?请在 .env 中设置 MYSQL_REPLICATION_PASSWORD}
+    ports:
+      - "${MYSQL_SLAVE2_PORT:-3308}:3306"
+    volumes:
+      - mysql-slave2-data:/var/lib/mysql
+      - ./docker/mysql/slave-init.sh:/docker-entrypoint-initdb.d/00-replication.sh:ro
+    depends_on:
+      mysql-master:
+        condition: service_healthy
+
+  # ------------------------- 中间件 -------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: ktg-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: ktg-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-mes}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-mes}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_CONSOLE_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  neo4j:
+    image: neo4j:5-community
+    container_name: ktg-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-neo4j123456}
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "${NEO4J_HTTP_PORT:-7474}:7474"
+      - "${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j-data:/data
+
+  memcached:
+    image: memcached:1.6-alpine
+    container_name: ktg-memcached
+    restart: unless-stopped
+    ports:
+      - "${MEMCACHED_PORT:-11211}:11211"
+
+  # ------------------------- 对象存储（LB-01） -------------------------
+  # 三个无状态实例共用同一对象存储，上传不再各写各的本地磁盘
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:latest}
+    container_name: ktg-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      TZ: Asia/Shanghai
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    ports:
+      - "${MINIO_PORT:-9100}:9000"
+      - "${MINIO_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  # ------------------------- 应用 -------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    image: ktg-mes-backend:3.8.2
+    container_name: ktg-mes-backend
+    restart: unless-stopped
+    environment: &backend-env
+      TZ: Asia/Shanghai
+      # 主库（写）；connectTimeout/socketTimeout 保证主库故障时写请求快速失败（DB-04 演练）
+      MES_DB_URL: jdbc:mysql://mysql-master:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8&connectTimeout=3000&socketTimeout=30000
+      MES_DB_USER: root
+      MES_DB_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      # 从库分组（读，轮询两个节点）
+      MES_DB_SLAVE_ENABLED: "true"
+      MES_DB_SLAVE1_URL: jdbc:mysql://mysql-slave1:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8&connectTimeout=3000&socketTimeout=30000
+      MES_DB_SLAVE2_URL: jdbc:mysql://mysql-slave2:3306/${MES_DB_NAME:-j2eedb}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8&connectTimeout=3000&socketTimeout=30000
+      # Flyway 版本化迁移
+      MES_FLYWAY_ENABLED: "true"
+      # Redis（覆盖 application.yml 中的 127.0.0.1）
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: "6379"
+      # Memcached（覆盖 application.yml 中的 127.0.0.1:11211）
+      MES_CACHE_MEMCACHED_SERVERS: memcached:11211
+      # LB-01 对象存储：容器内 endpoint 走服务名，返回给前端的地址走宿主机端口
+      MINIO_ENABLED: "true"
+      MINIO_URL: http://minio:9000
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9100}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_BUCKET: ${MINIO_BUCKET:-lx-mes}
+      # OPS-03 日志聚合：当前实例只需配置其他两个实例
+      MES_LOG_PEERS: http://backend2:8080,http://backend3:8080
+      # GRAPH-00 业务知识图谱（Neo4j HTTP 接口）
+      MES_NEO4J_URL: http://neo4j:7474
+      MES_NEO4J_PASSWORD: ${NEO4J_PASSWORD:-neo4j123456}
+      # MQ-01~04 消息队列
+      MES_MQ_ENABLED: "true"
+      MES_RABBIT_HOST: rabbitmq
+      MES_RABBIT_PORT: "5672"
+      MES_RABBIT_USER: ${RABBITMQ_USER:-mes}
+      MES_RABBIT_PASSWORD: ${RABBITMQ_PASSWORD:-mes}
+      # OPS-05 告警通知：飞书/企业微信机器人 Webhook + SMTP 邮件双通道（均留空则写 WARN 日志）
+      MES_ALERT_ENABLED: "true"
+      MES_ALERT_WEBHOOK: ${MES_ALERT_WEBHOOK:-}
+      MES_ALERT_MAIL_ENABLED: ${MES_ALERT_MAIL_ENABLED:-false}
+      MES_ALERT_MAIL_HOST: ${MES_ALERT_MAIL_HOST:-}
+      MES_ALERT_MAIL_PORT: ${MES_ALERT_MAIL_PORT:-465}
+      MES_ALERT_MAIL_USERNAME: ${MES_ALERT_MAIL_USERNAME:-}
+      MES_ALERT_MAIL_PASSWORD: ${MES_ALERT_MAIL_PASSWORD:-}
+      MES_ALERT_MAIL_FROM: ${MES_ALERT_MAIL_FROM:-}
+      MES_ALERT_MAIL_TO: ${MES_ALERT_MAIL_TO:-}
+      MES_ALERT_MAIL_SSL: ${MES_ALERT_MAIL_SSL:-true}
+      MES_ALERT_MAIL_STARTTLS: ${MES_ALERT_MAIL_STARTTLS:-false}
+      MES_ALERT_COOLDOWN: ${MES_ALERT_COOLDOWN:-300}
+      MES_ALERT_REPLICA_DELAY: ${MES_ALERT_REPLICA_DELAY:-2}
+      MES_ALERT_CHECK_INTERVAL: ${MES_ALERT_CHECK_INTERVAL:-30000}
+      # OPS-04/05 JVM 启动参数（可按需传入 -XX:StartFlightRecording 等）
+      JAVA_OPTS: ${MES_JAVA_OPTS:-}
+    volumes:
+      - backend-tmp:/tmp
+      - ./perf/jfr:/app/jfr
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      mysql-master:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck: &backend-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/mes/optimization/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+
+  # 无状态副本 2：不跑 Flyway（等 backend 迁移完成）、关 RMI（RMI 注册中心只留一个）
+  backend2:
+    # 镜像由 backend 服务统一构建，这里禁止去远端拉取
+    image: ktg-mes-backend:3.8.2
+    pull_policy: never
+    container_name: ktg-mes-backend2
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      MES_FLYWAY_ENABLED: "false"
+      MES_RMI_ENABLED: "false"
+      MES_LOG_PEERS: http://backend:8080,http://backend3:8080
+    ports:
+      - "${BACKEND2_PORT:-8082}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck: *backend-healthcheck
+
+  # 无状态副本 3：同上；L2 切换为 Memcached，现场演示 CACHE-05 可插拔
+  backend3:
+    image: ktg-mes-backend:3.8.2
+    pull_policy: never
+    container_name: ktg-mes-backend3
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      MES_FLYWAY_ENABLED: "false"
+      MES_RMI_ENABLED: "false"
+      MES_CACHE_PROVIDER: memcached
+      MES_LOG_PEERS: http://backend:8080,http://backend2:8080
+    ports:
+      - "${BACKEND3_PORT:-8083}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck: *backend-healthcheck
+
+  # 前置 Nginx：静态资源 + upstream 轮询三个后端 + WebSocket 透传
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+    image: ktg-mes-ui:3.8.2
+    container_name: ktg-mes-ui
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    depends_on:
+      - backend
+      - backend2
+      - backend3
+
+  # OPS-04/05 可选 JFR 火焰图采集 Sidecar（共享 backend PID 命名空间与 /tmp，按需运行）：
+  #   docker compose --profile profiler run --rm profiler 30 mes-cpu
+  profiler:
+    profiles: ["profiler"]
+    build:
+      context: .
+      dockerfile: docker/profiler/Dockerfile
+    image: ktg-mes-profiler:3.8.2
+    container_name: ktg-mes-profiler
+    pid: "service:backend"
+    volumes:
+      - backend-tmp:/tmp
+      - ./perf/jfr:/app/jfr
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  mysql-master-data:
+  mysql-slave1-data:
+  mysql-slave2-data:
+  redis-data:
+  rabbitmq-data:
+  neo4j-data:
+  minio-data:
+  backend-tmp:

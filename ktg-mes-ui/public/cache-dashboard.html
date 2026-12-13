@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MES 缓存命中率看板（CACHE-06）</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; font-family: "Microsoft YaHei", Arial, sans-serif;
+         background: #0b1220; color: #e6edf7; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #8aa0bd; font-size: 13px; margin-bottom: 20px; }
+  .bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+  input { flex: 1 1 320px; min-width: 240px; padding: 8px 10px; border-radius: 6px;
+          border: 1px solid #263b57; background: #101a2c; color: #e6edf7; }
+  button { padding: 8px 16px; border-radius: 6px; border: 0; cursor: pointer;
+           background: #2f6fed; color: #fff; font-size: 14px; }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .card { background: #101a2c; border: 1px solid #1d2c44; border-radius: 10px; padding: 16px; }
+  .card h2 { font-size: 13px; font-weight: 400; color: #8aa0bd; margin: 0 0 8px; }
+  .value { font-size: 30px; font-weight: 700; }
+  .unit { font-size: 14px; font-weight: 400; color: #8aa0bd; margin-left: 4px; }
+  .healthy { color: #35d07f; }
+  .warning { color: #f0b429; }
+  .critical { color: #ff5c5c; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #1d2c44; }
+  th { color: #8aa0bd; font-weight: 400; }
+  .status-line { margin-top: 14px; font-size: 13px; color: #8aa0bd; }
+  .error { color: #ff5c5c; margin-top: 10px; font-size: 13px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <h1>MES 缓存命中率看板</h1>
+  <div class="sub">CACHE-06 · 每 3 秒自动刷新 · 命中率 ≥ 90% 绿色，&lt; 90% 黄色，&lt; 70% 标红</div>
+
+  <div class="bar">
+    <input id="token" placeholder="粘贴登录 token（也可在 MES 登录后自动读取 Cookie Admin-Token）" />
+    <button id="refresh">立即刷新</button>
+    <button id="preheat">手工预热</button>
+  </div>
+  <div id="error" class="error"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>整体命中率</h2>
+      <div class="value" id="hitRate">--</div>
+      <div class="status-line" id="hitStatus"><span class="dot"></span>等待数据</div>
+    </div>
+    <div class="card">
+      <h2>L1 键数量 / 上限</h2>
+      <div class="value" id="keyCount">--</div>
+      <div class="status-line" id="l1HitRate">Caffeine 命中率 --</div>
+    </div>
+    <div class="card">
+      <h2>L2 缓存提供者</h2>
+      <div class="value" id="provider" style="font-size:20px;">--</div>
+      <div class="status-line" id="l2Status">Redis -- / Memcached --</div>
+    </div>
+    <div class="card">
+      <h2>Redis 内存 / Key 总数</h2>
+      <div class="value" id="redisMemory">--</div>
+      <div class="status-line" id="redisKeys">Key 总数 --</div>
+    </div>
+  </div>
+
+  <div class="grid" style="margin-top:14px;">
+    <div class="card">
+      <h2>热点 Key 排行</h2>
+      <table>
+        <thead><tr><th>#</th><th>Key</th><th>访问次数</th></tr></thead>
+        <tbody id="hotKeys"><tr><td colspan="3">暂无数据</td></tr></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>各缓存命中率</h2>
+      <table>
+        <thead><tr><th>缓存名</th><th>查询次数</th><th>命中率</th><th>回源次数</th></tr></thead>
+        <tbody id="caches"><tr><td colspan="4">暂无数据</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+(function () {
+  var API = '/prod-api/mes/optimization/cache';
+  var tokenInput = document.getElementById('token');
+  var errorBox = document.getElementById('error');
+
+  function cookieToken() {
+    var match = document.cookie.match(/(?:^|;\s*)Admin-Token=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  function currentToken() {
+    var value = tokenInput.value.trim();
+    if (value) { return value; }
+    var fromCookie = cookieToken();
+    if (fromCookie) {
+      tokenInput.value = fromCookie;
+      return fromCookie;
+    }
+    return '';
+  }
+
+  function request(url, options) {
+    var token = currentToken();
+    if (!token) {
+      return Promise.reject(new Error('缺少 token：请先登录 MES 系统，或手动粘贴 token'));
+    }
+    options = options || {};
+    options.headers = Object.assign({
+      'Authorization': 'Bearer ' + token,
+      'Content-Type': 'application/json'
+    }, options.headers || {});
+    return fetch(url, options).then(function (response) {
+      return response.json();
+    }).then(function (json) {
+      if (json.code !== 200) {
+        throw new Error(json.msg || ('接口返回 ' + json.code));
+      }
+      return json.data;
+    });
+  }
+
+  function colorClass(rate) {
+    if (rate >= 0.9) { return 'healthy'; }
+    if (rate >= 0.7) { return 'warning'; }
+    return 'critical';
+  }
+
+  function statusText(rate) {
+    if (rate >= 0.9) { return '健康（≥90%）'; }
+    if (rate >= 0.7) { return '关注（70%~90%）'; }
+    return '告警（<70%，需排查）';
+  }
+
+  function render(data) {
+    errorBox.textContent = '';
+    var rate = Number(data.hitRate || 0);
+    var rateEl = document.getElementById('hitRate');
+    rateEl.textContent = (rate * 100).toFixed(2) + '%';
+    rateEl.className = 'value ' + colorClass(rate);
+    var statusEl = document.getElementById('hitStatus');
+    statusEl.innerHTML = '<span class="dot ' + colorClass(rate) + '" style="background:currentColor;"></span>' +
+        statusText(rate) + ' · 查询 ' + (data.lookups || 0) + ' 次 / 命中 ' + (data.hits || 0) + ' 次';
+
+    document.getElementById('keyCount').textContent = data.keyCount || 0;
+    var l1 = data.l1 || {};
+    document.getElementById('l1HitRate').textContent =
+        'Caffeine 命中率 ' + ((Number(l1.hitRate || 0) * 100).toFixed(2)) + '% · 上限 ' + (l1.maxSize || '-');
+
+    document.getElementById('provider').textContent = data.provider || '-';
+    var l2 = data.l2 || {};
+    document.getElementById('l2Status').textContent =
+        'Redis ' + (l2.redis || '-') + ' / Memcached ' + (l2.memcached || '-');
+
+    var redis = data.redis || {};
+    document.getElementById('redisMemory').textContent = redis.usedMemory || (redis.available ? '-' : '不可用');
+    document.getElementById('redisKeys').textContent = 'Key 总数 ' + (redis.keys == null ? '-' : redis.keys);
+
+    var hotBody = document.getElementById('hotKeys');
+    var hotKeys = data.hotKeys || [];
+    hotBody.innerHTML = hotKeys.length === 0 ? '<tr><td colspan="3">暂无数据</td></tr>' :
+        hotKeys.map(function (item, index) {
+          return '<tr><td>' + (index + 1) + '</td><td>' + item.key + '</td><td>' + item.access + '</td></tr>';
+        }).join('');
+
+    var cacheBody = document.getElementById('caches');
+    var caches = data.caches || {};
+    var names = Object.keys(caches);
+    cacheBody.innerHTML = names.length === 0 ? '<tr><td colspan="4">暂无数据</td></tr>' :
+        names.map(function (name) {
+          var item = caches[name];
+          var cacheRate = Number(item.hitRate || 0);
+          return '<tr><td>' + name + '</td><td>' + item.lookups + '</td>' +
+              '<td class="' + colorClass(cacheRate) + '">' + (cacheRate * 100).toFixed(2) + '%</td>' +
+              '<td>' + item.dbLoads + '</td></tr>';
+        }).join('');
+  }
+
+  function refresh() {
+    return request(API + '/dashboard').then(render).catch(function (e) {
+      errorBox.textContent = e.message;
+    });
+  }
+
+  document.getElementById('refresh').addEventListener('click', refresh);
+  document.getElementById('preheat').addEventListener('click', function () {
+    var button = this;
+    button.disabled = true;
+    request(API + '/preheat', { method: 'POST' }).then(function (data) {
+      errorBox.textContent = '预热完成：字典 ' + data.dictTypes + ' 类、区域 ' + data.regionProvinces +
+          ' 个，耗时 ' + data.costMs + 'ms';
+      return refresh();
+    }).catch(function (e) {
+      errorBox.textContent = e.message;
+    }).finally(function () {
+      button.disabled = false;
+    });
+  });
+
+  refresh();
+  setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>

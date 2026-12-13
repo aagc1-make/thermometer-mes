@@ -2,6 +2,7 @@ package com.ktg.framework.config;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import javax.servlet.Filter;
 import javax.servlet.FilterChain;
@@ -9,6 +10,7 @@ import javax.servlet.ServletException;
 import javax.servlet.ServletRequest;
 import javax.servlet.ServletResponse;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -23,6 +25,7 @@ import com.ktg.common.enums.DataSourceType;
 import com.ktg.common.utils.spring.SpringUtils;
 import com.ktg.framework.config.properties.DruidProperties;
 import com.ktg.framework.datasource.DynamicDataSource;
+import com.ktg.framework.datasource.LoadBalancedDataSource;
 
 /**
  * druid 配置多数据源
@@ -40,13 +43,36 @@ public class DruidConfig
         return druidProperties.dataSource(dataSource);
     }
 
-    @Bean
-    @ConfigurationProperties("spring.datasource.druid.slave")
+    @Bean(name = "slave1DataSource")
+    @ConfigurationProperties("spring.datasource.druid.slave.nodes.slave1")
     @ConditionalOnProperty(prefix = "spring.datasource.druid.slave", name = "enabled", havingValue = "true")
-    public DataSource slaveDataSource(DruidProperties druidProperties)
+    public DataSource slave1DataSource(DruidProperties druidProperties)
     {
         DruidDataSource dataSource = DruidDataSourceBuilder.create().build();
         return druidProperties.dataSource(dataSource);
+    }
+
+    @Bean(name = "slave2DataSource")
+    @ConfigurationProperties("spring.datasource.druid.slave.nodes.slave2")
+    @ConditionalOnProperty(prefix = "spring.datasource.druid.slave", name = "enabled", havingValue = "true")
+    public DataSource slave2DataSource(DruidProperties druidProperties)
+    {
+        DruidDataSource dataSource = DruidDataSourceBuilder.create().build();
+        return druidProperties.dataSource(dataSource);
+    }
+
+    /**
+     * 一主两从：从库整体对外仍暴露为 slaveDataSource，内部在 SLAVE1/SLAVE2 之间轮询
+     */
+    @Bean(name = "slaveDataSource")
+    @ConditionalOnProperty(prefix = "spring.datasource.druid.slave", name = "enabled", havingValue = "true")
+    public DataSource slaveDataSource(@Qualifier("slave1DataSource") DataSource slave1DataSource,
+            @Qualifier("slave2DataSource") DataSource slave2DataSource)
+    {
+        Map<Object, Object> slaveDataSources = new LinkedHashMap<>();
+        slaveDataSources.put(DataSourceType.SLAVE1.name(), slave1DataSource);
+        slaveDataSources.put(DataSourceType.SLAVE2.name(), slave2DataSource);
+        return new LoadBalancedDataSource(slave1DataSource, slaveDataSources);
     }
 
     @Bean(name = "dynamicDataSource")

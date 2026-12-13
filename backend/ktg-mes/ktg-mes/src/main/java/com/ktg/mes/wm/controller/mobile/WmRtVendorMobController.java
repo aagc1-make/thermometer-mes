@@ -20,7 +20,7 @@ import com.ktg.mes.wm.service.IWmRtVendorService;
 import com.ktg.mes.wm.service.impl.VendorReturnWorkflowService;
 import com.ktg.mes.wm.service.impl.StockVendorReturnDraftService;
 import com.ktg.mes.wm.service.impl.PreStockVendorReturnService;
-import com.ktg.system.strategy.AutoCodeUtil;
+import com.ktg.system.service.CodeSequenceService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import org.apache.commons.collections.CollectionUtils;
@@ -55,7 +55,7 @@ public class WmRtVendorMobController extends BaseController {
     private IMdVendorService mdVendorService;
 
     @Autowired
-    private AutoCodeUtil autoCodeUtil;
+    private CodeSequenceService codeSequenceService;
 
     /**
      * 查询供应商退货列表
@@ -116,7 +116,7 @@ public class WmRtVendorMobController extends BaseController {
                 return AjaxResult.error("退货单编号已经存在！");
             }
         }else {
-            wmRtVendor.setRtCode(autoCodeUtil.genSerialCode(UserConstants.WM_RTVENDOR_CODE,""));
+            wmRtVendor.setRtCode(codeSequenceService.generateCode(UserConstants.CODE_RULE_RT_VENDOR));
         }
 
         if(StringUtils.isNotNull(wmRtVendor.getVendorId())){

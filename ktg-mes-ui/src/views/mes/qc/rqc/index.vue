@@ -184,16 +184,7 @@
         <el-row>
           <el-col :span="8">
             <el-form-item label="检验单编号" prop="rqcCode">
-              <el-input v-model="form.rqcCode" placeholder="请输入检验单编号" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="4">
-            <el-form-item  label-width="80">
-              <el-switch v-model="autoGenFlag"
-                  active-color="#13ce66"
-                  active-text="自动生成"
-                  @change="handleAutoGenChange(autoGenFlag)" v-if="optType != 'view' && form.status =='PREPARE'">
-              </el-switch>
+              <el-input v-model="form.rqcCode" disabled placeholder="保存后由系统自动生成" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -348,18 +339,17 @@
 
 <script>
 import { listRqc, getRqc, delRqc, addRqc, updateRqc } from "@/api/mes/qc/rqc";
+import { nextBizCode } from "@/api/mes/code";
 import ItemSelect  from "@/components/itemSelect/single.vue";
 import UserSingleSelect from "@/components/userSelect/single.vue"
 import QCResutl from "../qcresult/index.vue";
 import RqcLine from "./line.vue"
-import {genCode} from "@/api/system/autocode/rule";
 export default {
   name: "Rqc",
   components: {ItemSelect,UserSingleSelect,RqcLine,QCResutl},
   dicts: ['mes_rqc_type','mes_qc_result','mes_source_doc_type','mes_rt_issue_status'],
   data() {
     return {
-      autoGenFlag:false,
       optType: undefined,
       // 遮罩层
       loading: true,
@@ -433,7 +423,6 @@ export default {
         itemId: null,        itemCode: null,        itemName: null,        specification: null,        unitOfMeasure: null,        unitName: null,        batchId: null,        batchCode: null,       
          quantityCheck: null,        quantityUnqualified: 0,        quantityQualified: 0,        checkResult: null,        inspectDate: new Date(),        userId: null,        userName: null,        nickName: null,        status: "PREPARE",        remark: null,        attr1: null,        attr2: null,        attr3: null,        attr4: null,        createBy: null,        createTime: null,        updateBy: null,        updateTime: null      };
       this.resetForm("form");
-      this.autoGenFlag = false;
     },
     /** 搜索按钮操作 */
     handleQuery() {
@@ -465,6 +454,9 @@ export default {
     /** 新增按钮操作 */
     handleAdd() {
       this.reset();
+      nextBizCode('RQC').then(res => {
+        this.form.rqcCode = (res && res.data) || '';
+      });
       this.open = true;
       this.optType = "add";
       this.title = "添加退料检验单";
@@ -602,16 +594,6 @@ export default {
         this.form.userName = row.userName;
         this.form.nickName = row.nickName;                
     },
-    //自动生成编码
-    handleAutoGenChange(autoGenFlag){
-      if(autoGenFlag){
-        genCode('QC_RQC_CODE').then(response =>{
-          this.form.rqcCode = response;
-        });
-      }else{
-        this.form.rqcCode = null;
-      }
-    }
   }
 };
 </script>

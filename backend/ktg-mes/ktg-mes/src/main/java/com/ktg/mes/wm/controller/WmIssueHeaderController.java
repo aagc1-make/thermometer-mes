@@ -127,9 +127,7 @@ public class WmIssueHeaderController extends BaseController
     public AjaxResult add(@RequestBody WmIssueHeader wmIssueHeader)
     {
         // 领料单号由服务端统一取号，忽略前端传入值
-        wmIssueHeader.setIssueCode(org.apache.commons.lang3.StringUtils.isNotBlank(wmIssueHeader.getWorkorderCode())
-                ? codeSequenceService.generateChainCode(UserConstants.CODE_RULE_ISSUE, wmIssueHeader.getWorkorderCode())
-                : codeSequenceService.ensureCode(UserConstants.CODE_RULE_ISSUE, wmIssueHeader.getIssueCode()));
+        wmIssueHeader.setIssueCode(codeSequenceService.ensureCode(UserConstants.CODE_RULE_ISSUE, wmIssueHeader.getIssueCode()));
         if(UserConstants.NOT_UNIQUE.equals(wmIssueHeaderService.checkIssueCodeUnique(wmIssueHeader))){
             return AjaxResult.error("领料单编号已存在");
         }

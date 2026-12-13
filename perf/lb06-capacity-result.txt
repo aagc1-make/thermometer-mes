@@ -1,0 +1,29 @@
+# MES 性能基线报告（BASE-05）
+
+- 采集时间：2026-12-13 11:09:51
+- 压测地址：http://localhost:18000/prod-api
+- 并发用户：20，持续：60 秒
+- 执行机：JUSTYOUNG / 16 vCPU / 149 MB 脚本进程内存
+
+## 汇总指标
+
+| 指标 | 数值 |
+| --- | --- |
+| 总请求数 | 19345 |
+| 吞吐 TPS | 322.42 |
+| 平均响应 | 43.29 ms |
+| P50 | 26.23 ms |
+| P95 | 134.99 ms |
+| P99 | 228.84 ms |
+| 错误率 | 0 % |
+
+## 分接口指标
+
+| 接口 | 请求数 | 平均 ms | P95 ms | 失败数 |
+| --- | --- | --- | --- | --- |
+| /mes/dv/machinery/list?pageNum=1&pageSize=10 | 3052 | 19.21 | 52.06 | 0 |
+| /mes/optimization/db/routing | 3387 | 103.23 | 223.45 | 0 |
+| /mes/optimization/screen/region | 3283 | 18.91 | 53.91 | 0 |
+| /mes/pro/feedback/list?pageNum=1&pageSize=10 | 3298 | 40.08 | 100.08 | 0 |
+| /mes/pro/workorder/list?pageNum=1&pageSize=10 | 3190 | 37.54 | 96.93 | 0 |
+| /mes/wm/wmstock/list?pageNum=1&pageSize=10 | 3135 | 36.72 | 95.84 | 0 |

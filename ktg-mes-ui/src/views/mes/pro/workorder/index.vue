@@ -640,9 +640,15 @@ export default {
   },
   methods: {
     openFromAssistant() {
-      const id = this.$route.query.openWorkorderId;
+      const query = this.$route.query || {};
+      const id = query.openWorkorderId;
       if (id && /^\d+$/.test(String(id)) && this.$auth.hasPermi('mes:pro:workorder:query')) {
         this.handleView({ workorderId: id });
+        // 流水线「备料检查」直达物料需求页签，按工单号核对 BOM、需求与库存缺口
+        if (query.openWorkorderTab === 'item') {
+          this.activeName = 'item';
+          this.itemStatus = true;
+        }
       }
     },
     handleClickTab(tab) {

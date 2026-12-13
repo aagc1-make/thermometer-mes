@@ -12,6 +12,7 @@ import com.ktg.system.domain.SysConfig;
 import com.ktg.system.mapper.SysConfigMapper;
 import com.ktg.system.service.ISysConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.stereotype.Service;
 import javax.annotation.PostConstruct;
 import java.util.Collection;
@@ -23,6 +24,7 @@ import java.util.List;
  * @author ruoyi
  */
 @Service
+@DependsOnDatabaseInitialization
 public class SysConfigServiceImpl implements ISysConfigService
 {
     @Autowired

@@ -25,7 +25,8 @@ public class MinioUtil {
             minioClient.putObject(PutObjectArgs.builder().bucket(bucketName).object(fileName).stream(inputStream, multipartFile.getSize(), -1).contentType(multipartFile.getContentType()).build());
             // 保存永久对象地址，而不是把短期预签名 URL 存进业务表。
             // 桶由 MinioConfig 启动时设置为公开只读，因此该地址在服务重启后仍可访问。
-            String base = MinioConfig.getUrl();
+            // 容器内 endpoint（如 http://minio:9000）与宿主机访问地址不同，故用 public-url 拼返回地址。
+            String base = MinioConfig.getPublicUrl();
             if (base.endsWith("/"))
             {
                 base = base.substring(0, base.length() - 1);

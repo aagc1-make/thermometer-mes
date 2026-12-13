@@ -1,0 +1,13 @@
+CACHE-03 dictionary write path verification
+- time: 2026-12-13 09:20:16
+- instance: http://127.0.0.1:8080
+- dict type: cache_c03_tmp
+
+| round | put ms | read ms | new label visible |
+| --- | --- | --- | --- |
+| 1 | 55.33 | 48.98 | True |
+| 2 | 28.54 | 20.06 | True |
+| 3 | 20.62 | 15.11 | True |
+
+- all rounds visible immediately: True
+- temp dict type and data cleaned up: True

@@ -11,6 +11,7 @@ import com.ktg.mes.linkage.MenuLinkageNoticeService;
 import com.ktg.mes.linkage.PurchaseReceiptLinkageService;
 import com.ktg.mes.pro.domain.*;
 import com.ktg.mes.pro.mapper.*;
+import com.ktg.mes.pro.service.IProWorkorderLineService;
 import com.ktg.mes.qc.service.IQcIqcService;
 import com.ktg.mes.wm.domain.*;
 import com.ktg.mes.wm.mapper.*;
@@ -19,7 +20,7 @@ import com.ktg.mes.wm.service.IWmItemRecptLineService;
 import com.ktg.mes.wm.service.impl.WmBatchServiceImpl;
 import com.ktg.mes.wm.service.impl.WmProductProduceServiceImpl;
 import com.ktg.mes.wm.utils.WmBarCodeUtil;
-import com.ktg.system.strategy.AutoCodeUtil;
+import com.ktg.system.service.CodeSequenceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,6 +31,7 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 class WmBatchPilotScopeTest {
@@ -44,9 +46,9 @@ class WmBatchPilotScopeTest {
     void setUp() {
         ReflectionTestUtils.setField(service, "wmBatchMapper", batches);
         ReflectionTestUtils.setField(service, "barcodeUtil", mock(WmBarCodeUtil.class));
-        AutoCodeUtil codes = mock(AutoCodeUtil.class);
-        ReflectionTestUtils.setField(service, "autoCodeUtil", codes);
-        when(codes.genSerialCode(UserConstants.BATCH_CODE, "")).thenAnswer(invocation -> "NEW-" + stored.size());
+        CodeSequenceService codes = mock(CodeSequenceService.class);
+        ReflectionTestUtils.setField(service, "codeSequenceService", codes);
+        when(codes.generateCode(anyString())).thenAnswer(invocation -> "NEW-" + stored.size());
         IMdItemService items = mock(IMdItemService.class);
         ReflectionTestUtils.setField(service, "mdItemService", items);
         item.setBatchFlag(UserConstants.YES);
@@ -169,8 +171,10 @@ class WmBatchPilotScopeTest {
     void arrivalNoticeScopeReachesBatchThroughAutomaticPurchaseReceipt() {
         IWmItemRecptService receipts = mock(IWmItemRecptService.class);
         IWmItemRecptLineService receiptLines = mock(IWmItemRecptLineService.class);
+        CodeSequenceService codes = mock(CodeSequenceService.class);
+        when(codes.generateCode(org.mockito.ArgumentMatchers.anyString())).thenReturn("IT-1");
         PurchaseReceiptLinkageService linkage = new PurchaseReceiptLinkageService(receipts, receiptLines, service,
-                mock(AutoCodeUtil.class), mock(MenuLinkageNoticeService.class), mock(IQcIqcService.class));
+                codes, mock(MenuLinkageNoticeService.class), mock(IQcIqcService.class));
         when(receipts.selectWmItemRecptList(any())).thenReturn(Collections.emptyList());
         WmArrivalNotice notice = new WmArrivalNotice(); notice.setNoticeId(1L);
         notice.setNoticeCode("ARRIVAL-1"); notice.setPoCode("PILOT-DRUN1");
@@ -189,6 +193,9 @@ class WmBatchPilotScopeTest {
     void feedbackScopeReachesBatchThroughProductProduceGeneration() {
         WmProductProduceServiceImpl produce = new WmProductProduceServiceImpl();
         ReflectionTestUtils.setField(produce, "wmBatchService", service);
+        IProWorkorderLineService workorderLines = mock(IProWorkorderLineService.class);
+        ReflectionTestUtils.setField(produce, "proWorkorderLineService", workorderLines);
+        when(workorderLines.resolveLineId(any(), any(), any())).thenReturn(6L);
         ProWorkorderMapper workorders = mock(ProWorkorderMapper.class);
         ReflectionTestUtils.setField(produce, "proWorkorderMapper", workorders);
         ProWorkorder workorder = new ProWorkorder(); workorder.setWorkorderCode("WORKORDER-1");

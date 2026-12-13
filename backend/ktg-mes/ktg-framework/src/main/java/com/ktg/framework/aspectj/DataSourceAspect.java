@@ -8,10 +8,14 @@ import org.aspectj.lang.annotation.Pointcut;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.ktg.common.annotation.DataSource;
+import com.ktg.common.enums.DataSourceType;
 import com.ktg.common.utils.StringUtils;
 import com.ktg.framework.datasource.DynamicDataSourceContextHolder;
 
@@ -41,7 +45,10 @@ public class DataSourceAspect
 
         if (StringUtils.isNotNull(dataSource))
         {
-            DynamicDataSourceContextHolder.setDataSourceType(dataSource.value().name());
+            // 事务方法在 doBegin 取连接时 isActualTransactionActive() 仍为 false，
+            // 因此必须在切面层强制主库，否则 @DataSource(SLAVE)+@Transactional 会把事务连接绑到从库（DB-02）
+            String dataSourceType = isTransactional(point) ? DataSourceType.MASTER.name() : dataSource.value().name();
+            DynamicDataSourceContextHolder.setDataSourceType(dataSourceType);
         }
 
         try
@@ -53,6 +60,20 @@ public class DataSourceAspect
             // 销毁数据源 在执行方法之后
             DynamicDataSourceContextHolder.clearDataSourceType();
         }
+    }
+
+    /**
+     * 判断目标方法（或其声明类）是否带事务注解
+     */
+    private boolean isTransactional(ProceedingJoinPoint point)
+    {
+        MethodSignature signature = (MethodSignature) point.getSignature();
+        if (AnnotatedElementUtils.hasAnnotation(signature.getMethod(), Transactional.class))
+        {
+            return true;
+        }
+        return AnnotatedElementUtils.hasAnnotation(signature.getDeclaringType(), Transactional.class)
+                || AnnotatedElementUtils.hasAnnotation(point.getTarget().getClass(), Transactional.class);
     }
 
     /**

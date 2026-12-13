@@ -44,10 +44,10 @@ export default {
     hasUnread(domain) {
       const unread = this.unreadMenuPaths
       if (!unread.length) return false
-      const roots = (domain && domain.roots) || []
+      const prefixes = ((domain && domain.roots) || []).concat((domain && domain.extraPaths) || [])
       return unread.some(path => {
         const p = String(path || '')
-        return roots.some(root => {
+        return prefixes.some(root => {
           const r = String(root || '')
           return r && (p === r || p.indexOf(r + '/') === 0)
         })

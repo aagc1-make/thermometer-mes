@@ -145,30 +145,20 @@ export function filterDynamicRoutes(routes) {
 
 export const loadView = (view) => {
   // 菜单里的 component 有两种写法：`mes/qc/iqc/index` 和 `mes/qc/batchtrace/index.vue`（带后缀），
-  // 统一归一化后再探测/加载，否则带 `.vue` 的菜单会被误判为「文件不存在」而显示 404。
+  // 统一归一化后再按需加载。
+  // UI-04：这里必须用 import() 动态导入（异步上下文），webpack 才会按页面拆 chunk；
+  // 早期用 require.context 先探测文件再 require，会把全部 views 同步打进首屏 app chunk。
   const v = String(view || '')
     .replace(/^\/+/, '')
     .replace(/\.vue$/i, '')
 
-  // 防御：组件文件不存在时回退到 404，避免整次导航失败（如 iot/model/index）
-  const exists = () => {
-    try {
-      const ctx = require.context('@/views', true, /\.vue$/)
-      return ctx.keys().some(k => k === `./${v}.vue` || k === `./${v}/index.vue`)
-    } catch (e) {
-      return true
-    }
-  }
-  if (!exists()) {
-    console.warn(`[router] 组件不存在，已回退到 404：@/views/${v}`)
-    return (resolve) => require(['@/views/error/404'], resolve)
-  }
-  if (process.env.NODE_ENV === 'development') {
-    return (resolve) => require([`@/views/${v}`], resolve)
-  } else {
-    // 使用 import 实现生产环境的路由懒加载
-    return () => import(`@/views/${v}`)
-  }
+  return () => import(/* webpackChunkName: "view-[request]" */ `@/views/${v}.vue`)
+    .catch(() => import(/* webpackChunkName: "view-[request]" */ `@/views/${v}/index.vue`))
+    .catch(() => {
+      // 防御：组件文件不存在时回退到 404，避免整次导航失败（如 iot/model/index）
+      console.warn(`[router] 组件不存在，已回退到 404：@/views/${v}`)
+      return import('@/views/error/404')
+    })
 }
 
 export default permission

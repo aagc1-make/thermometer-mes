@@ -8,6 +8,7 @@ import javax.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.constant.UserConstants;
 import com.ktg.common.core.domain.entity.SysDictData;
 import com.ktg.common.core.domain.entity.SysDictType;
@@ -31,6 +32,9 @@ public class SysDictTypeServiceImpl implements ISysDictTypeService
 
     @Autowired
     private SysDictDataMapper dictDataMapper;
+
+    @Autowired
+    private MesCacheManager mesCacheManager;
 
     /**
      * 项目启动时，初始化字典到缓存
@@ -73,18 +77,12 @@ public class SysDictTypeServiceImpl implements ISysDictTypeService
     @Override
     public List<SysDictData> selectDictDataByType(String dictType)
     {
-        List<SysDictData> dictDatas = DictUtils.getDictCache(dictType);
-        if (StringUtils.isNotEmpty(dictDatas))
-        {
-            return dictDatas;
-        }
-        dictDatas = dictDataMapper.selectDictDataByType(dictType);
-        if (StringUtils.isNotEmpty(dictDatas))
-        {
-            DictUtils.setDictCache(dictType, dictDatas);
-            return dictDatas;
-        }
-        return null;
+        // CACHE-00：字典属高频主数据，走 Caffeine(L1) -> Memcached(L2) -> 数据库，命中/回源均有日志
+        return mesCacheManager.get(DictUtils.CACHE_NAME, dictType, DictUtils.CACHE_TTL_SECONDS,
+                MesCacheManager.L2.MEMCACHED, () -> {
+                    List<SysDictData> dictDatas = dictDataMapper.selectDictDataByType(dictType);
+                    return StringUtils.isNotEmpty(dictDatas) ? dictDatas : null;
+                });
     }
 
     /**
@@ -197,8 +195,11 @@ public class SysDictTypeServiceImpl implements ISysDictTypeService
         int row = dictTypeMapper.updateDictType(dict);
         if (row > 0)
         {
-            List<SysDictData> dictDatas = dictDataMapper.selectDictDataByType(dict.getDictType());
-            DictUtils.setDictCache(dict.getDictType(), dictDatas);
+            DictUtils.removeDictCache(oldDict.getDictType());
+            if (!oldDict.getDictType().equals(dict.getDictType()))
+            {
+                DictUtils.removeDictCache(dict.getDictType());
+            }
         }
         return row;
     }

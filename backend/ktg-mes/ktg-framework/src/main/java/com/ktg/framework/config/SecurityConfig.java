@@ -98,6 +98,8 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
                 .authorizeRequests()
                 // 对于登录login 注册register 验证码captchaImage 允许匿名访问
                 .antMatchers("/login", "/register", "/captchaImage").anonymous()
+                // 工人端小程序登录：免图形验证码，账号密码仍由 AuthenticationManager 校验
+                .antMatchers("/api/worker/login").anonymous()
                 // 人脸登录：只提交特征向量，校验通过后签发同样的 JWT
                 .antMatchers("/faceLogin").anonymous()
                 .antMatchers("/mobile/login/**").permitAll()
@@ -115,11 +117,15 @@ public class SecurityConfig extends WebSecurityConfigurerAdapter
                 .antMatchers("/swagger-resources/**").anonymous()
                 .antMatchers("/webjars/**").anonymous()
                 .antMatchers("/*/api-docs").anonymous()
-                .antMatchers("/druid/**").anonymous()
+                // SEC-01：Druid 监控页不再匿名开放，必须携带 JWT（statViewServlet 默认也已关闭）
                 .antMatchers("/websocket/**").anonymous()
+                // CXF WebService 端点（WSDL/SOAP）：由 SOAP 客户端直接访问，不携带 JWT
+                .antMatchers("/ws/**").permitAll()
                 .antMatchers("/print/client/getAll").anonymous()
                 .antMatchers("/system/autocode/get/**").permitAll()
                 .antMatchers("/mobile/print/printerconfig/*").permitAll()
+                // 环境健康探针：供 Docker healthcheck / Nginx 探活使用，不携带 JWT（BASE-01）
+                .antMatchers("/mes/optimization/health").permitAll()
                 // Dify 回调用当前问答生成的一次性凭证鉴权。
                 .antMatchers(HttpMethod.POST, "/mes/ai/dify/callback").permitAll()
                 // 除上面外的所有请求全部需要鉴权认证

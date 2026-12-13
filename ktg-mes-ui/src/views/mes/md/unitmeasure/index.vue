@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <h1 class="mes-page-heading">计量单位</h1>
-    <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
+    <mes-search-form ref="queryForm" :model="queryParams" :show-search="showSearch" @query="handleQuery" @reset="resetQuery">
       <el-form-item label="单位编码" prop="measureCode">
         <el-input
           v-model="queryParams.measureCode"
@@ -18,11 +18,7 @@
           @keyup.enter.native="handleQuery"
         />
       </el-form-item>
-      <el-form-item>
-        <el-button class="mes-action--query" type="primary" icon="el-icon-search" size="mini" @click="handleQuery">查询</el-button>
-        <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
-      </el-form-item>
-    </el-form>
+    </mes-search-form>
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
@@ -70,7 +66,15 @@
       <right-toolbar :showSearch.sync="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table v-loading="loading" :data="unitmeasureList" @selection-change="handleSelectionChange">
+    <mes-pro-table
+      :data="unitmeasureList"
+      :loading="loading"
+      :total="total"
+      :page.sync="queryParams.pageNum"
+      :limit.sync="queryParams.pageSize"
+      @selection-change="handleSelectionChange"
+      @pagination="getList"
+    >
       <el-table-column type="selection" width="55" align="center" />
       <el-table-column label="单位编码" align="center" prop="measureCode" />
       <el-table-column label="单位名称" align="center" prop="measureName" />
@@ -104,15 +108,7 @@
           >删除</el-button>
         </template>
       </el-table-column>
-    </el-table>
-
-    <pagination
-      v-show="total>0"
-      :total="total"
-      :page.sync="queryParams.pageNum"
-      :limit.sync="queryParams.pageSize"
-      @pagination="getList"
-    />
+    </mes-pro-table>
 
     <!-- 添加或修改单位对话框 -->
     <el-dialog :title="title" :visible.sync="open" width="800px" append-to-body>

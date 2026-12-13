@@ -25,7 +25,7 @@
 <script>
 import { mapGetters } from "vuex";
 import SidebarItem from "./SidebarItem";
-import { findDomainByPath, isMenuHidden } from "../../rail-config";
+import { railDomains, findDomainByPath, isMenuHidden } from "../../rail-config";
 
 export default {
     components: { SidebarItem },
@@ -56,6 +56,13 @@ export default {
             if (!domain.groups || !domain.groups.length) {
                 return this.visibleRouters;
             }
+            const extras = domain.extraPaths || [];
+            const under = (full, prefixes) =>
+                prefixes.some(p => full === p || full.indexOf(p + "/") === 0);
+            // 已跨域归属到其他域的菜单，本域不再重复渲染（如订单域接管发货通知/销售出库）
+            const ownedByOtherDomain = full => railDomains.some(d =>
+                d.key !== domain.key && under(full, d.extraPaths || [])
+            );
             const leaves = [];
             const join = (base, p) => {
                 if (!p) return base || '/';
@@ -70,11 +77,13 @@ export default {
                     if (r.children && r.children.length) {
                         collect(r.children, full);
                     } else if (r.meta && r.meta.title && !isMenuHidden(full)) {
+                        if (!under(full, domain.roots) && !under(full, extras)) return;
+                        if (ownedByOtherDomain(full)) return;
                         leaves.push({ full, route: r });
                     }
                 });
             };
-            collect(this.visibleRouters, '');
+            collect(this.sidebarRouters, '');
 
             const used = new Set();
             const groups = [];

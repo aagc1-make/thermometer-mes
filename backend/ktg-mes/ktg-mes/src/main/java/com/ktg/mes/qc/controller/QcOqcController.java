@@ -6,6 +6,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import cn.hutool.core.collection.CollUtil;
 import com.ktg.common.constant.UserConstants;
+import com.ktg.system.service.CodeSequenceService;
 import com.ktg.common.utils.StringUtils;
 import com.ktg.mes.qc.domain.*;
 import com.ktg.mes.qc.service.IQcOqcLineService;
@@ -46,6 +47,8 @@ import com.ktg.common.core.page.TableDataInfo;
 @RequestMapping("/mes/qc/oqc")
 public class QcOqcController extends BaseController
 {
+    @Autowired
+    private CodeSequenceService codeSequenceService;
     @Autowired
     private IQcOqcService qcOqcService;
 
@@ -109,6 +112,8 @@ public class QcOqcController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody QcOqc qcOqc)
     {
+        // 出货检验单号由服务端统一取号，忽略前端传入值
+        qcOqc.setOqcCode(codeSequenceService.ensureCode(UserConstants.CODE_RULE_OQC, qcOqc.getOqcCode()));
         if(UserConstants.NOT_UNIQUE.equals(qcOqcService.checkOqcCodeUnique(qcOqc))){
             return AjaxResult.error("出货单编号已存在!");
         }

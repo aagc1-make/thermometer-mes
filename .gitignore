@@ -3,8 +3,13 @@ target/
 dist/
 build/
 *.jar
+# COMP-01：允许提交预置的 Log4j2 2.17.2 离线 Maven 仓库构件
+!backend/ktg-mes/offline-m2/**/*.jar
 *.war
 *.class
+
+# ===== JFR 原始录制文件（体积大，按需本地采集）=====
+perf/jfr/*.jfr
 
 # ===== 依赖 =====
 node_modules/
@@ -13,7 +18,6 @@ node_modules/
 logs/
 *.log
 upload/
-/backend/ktg-mes/kb-storage/
 
 # ===== IDE =====
 .idea/
@@ -27,14 +31,7 @@ Thumbs.db
 # ===== 本地备份/临时 =====
 .git-nested-backup/
 .tmp-*/
-.venv-avatar/
-.playwright-mcp/
-/mes-ui/
-__pycache__/
-*.pyc
-/交付备份-*/
-/答辩证据/
-/evidence/
+.tmp-*
 
 # ===== 调研/答辩资料（不上传）=====
 ktg-mes-前端呈现调研.md
@@ -46,30 +43,31 @@ ktg-mes-市场调研.md
 # ===== 密钥/本地配置（防止误传）=====
 **/application-local.yml
 *ai-key*.txt
-scripts/mes-avatar-speech/azure-key.txt
-/azure-test.mp3
-/scripts/mes-avatar-speech/azure-test.mp3
+*.env
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.bin
+secrets/
 *.pem
-*.p12
 *.pfx
-*.jks
-
 # ===== 本地数据库备份与演示产物（体积大/可再生成，不上传）=====
 backup_before_reset.sql
 backup_*.sql
 scripts/last-demo-chain.json
 
-# ===== 本地演示用 AI 服务（Qdrant / Neo4j / Ollama 二进制与模型，体积大，不上传）=====
-.tools/
-
 # ===== WorkBuddy 运行数据（不上传） =====
 runtime/
 .workbuddy/
 
-# ===== 根目录个人资料（课件/模板，非项目代码）=====
-上机安排(2).pptx
-中文教材电子版..pdf
-软件测试与与质量保证个人报告模版.docx
+# ===== 一键启动脚本（含明文 DB 密码回退值，防误传）=====
+start-all.bat
+stop-all.bat
+tools/redis/
+
+# ===== 小程序（Taro）构建缓存与产物 =====
+miniapp/.pai/
+miniapp/.swc/
+miniapp/.temp/
+miniapp/dist/
+miniapp/dist-h5/

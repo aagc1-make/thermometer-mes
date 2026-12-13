@@ -143,15 +143,10 @@ public class ProWorkorderServiceImpl implements IProWorkorderService
      * @return 结果
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int updateProWorkorder(ProWorkorder proWorkorder)
     {
         proWorkorder.setUpdateTime(DateUtils.getNowDate());
-        int rows = proWorkorderMapper.updateProWorkorder(proWorkorder);
-        if (rows > 0) {
-            proWorkorderLineMapper.syncDefaultLine(proWorkorder.getWorkorderId());
-        }
-        return rows;
+        return proWorkorderMapper.updateProWorkorder(proWorkorder);
     }
 
     /**

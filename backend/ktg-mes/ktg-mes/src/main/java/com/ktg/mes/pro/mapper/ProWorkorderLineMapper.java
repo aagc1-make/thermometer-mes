@@ -40,8 +40,6 @@ public interface ProWorkorderLineMapper
      */
     int insertProWorkorderLine(ProWorkorderLine line);
 
-    int syncDefaultLine(Long workorderId);
-
     /**
      * 按工单ID批量删除工单行
      */

@@ -94,6 +94,13 @@ public class MesWebSocket {
 	}
 
 	/**
+	 * 当前实例在线的大屏连接数（UI-02 推送统计用）
+	 */
+	public static int sessionCount() {
+		return sessionMap.size();
+	}
+
+	/**
 	 * 检查是否有客户端监听此设备的实时数据
 	 *
 	 * @param message   发送消息内容

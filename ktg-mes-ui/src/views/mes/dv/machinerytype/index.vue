@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <h1 class="mes-page-heading">设备类型设置</h1>
-    <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch" label-width="68px">
+    <mes-search-form ref="queryForm" :model="queryParams" :show-search="showSearch" @query="handleQuery" @reset="resetQuery">
       <el-form-item label="类型名称" prop="machineryTypeName">
         <el-input
           v-model="queryParams.machineryTypeName"
@@ -20,15 +20,11 @@
           />
         </el-select>
       </el-form-item>
-      <el-form-item>
-	    <el-button class="mes-action--query" type="primary" icon="el-icon-search" size="mini" @click="handleQuery">查询</el-button>
-        <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
-      </el-form-item>
-    </el-form>
+    </mes-search-form>
 
-    <el-table
-      v-loading="loading"
+    <mes-pro-table
       :data="machinerytypeList"
+      :loading="loading"
       row-key="machineryTypeId"
       default-expand-all
       :tree-props="{children: 'children', hasChildren: 'hasChildren'}"
@@ -67,7 +63,7 @@
           >删除</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </mes-pro-table>
 
     <!-- 添加或修改设备类型对话框 -->
     <el-dialog :title="title" :visible.sync="open" width="700px" append-to-body>

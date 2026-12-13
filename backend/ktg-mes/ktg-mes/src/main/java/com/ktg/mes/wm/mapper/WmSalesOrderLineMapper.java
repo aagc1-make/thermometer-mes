@@ -11,8 +11,6 @@ import com.ktg.mes.wm.domain.WmSalesOrderLine;
  */
 public interface WmSalesOrderLineMapper
 {
-    int refreshShippedForNotice(Long noticeId);
-
     /**
      * 查询客户销售订单行
      */

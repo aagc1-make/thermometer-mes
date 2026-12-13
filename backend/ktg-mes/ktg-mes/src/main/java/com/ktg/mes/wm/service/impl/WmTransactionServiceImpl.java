@@ -75,12 +75,12 @@ public class WmTransactionServiceImpl implements IWmTransactionService
         postingLockMapper.inventory(); //跨实例串行化过账，锁随外层业务事务释放
         // 锁内做幂等检查：同一业务重复提交（退避重试、双击、消息重投）直接返回既有事务，
         // 不再走库存增减，从根上避免重复记账。
-        WmTransaction existingTxn = wmTransaction.getBizKey() == null ? null
-                : wmTransactionMapper.selectWmTransactionByBizKey(wmTransaction.getBizKey());
+        WmTransaction existingTxn = wmTransactionMapper.selectWmTransactionByBizKey(wmTransaction.getBizKey());
         if (existingTxn != null) {
             return existingTxn;
         }
-        // 幂等检查后再在本次过账事务内占用事务号。
+        // 事务号在幂等检查之后独立取号（CodeSequenceService 为 REQUIRES_NEW 独立事务），
+        // 避免重复提交消耗号段；取号本身不参与幂等判断。
         wmTransaction.setTxnCode(codeSequenceService.generateCode(UserConstants.CODE_RULE_TXN));
         initStock(wmTransaction,stock); //用库存事务来初始化一个MSD对象
         batchCheck(wmTransaction); //针对入库事务，根据物资批次管理属性，检查批次号参数是否传递

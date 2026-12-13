@@ -26,6 +26,16 @@ public class MinioConfig {
     private static String url;
 
     /**
+     * 是否启用对象存储（LB-01）：关闭时上传继续落本地磁盘
+     */
+    private static boolean enabled;
+
+    /**
+     * 前端可访问的公网前缀；为空时回退 {@link #url}
+     */
+    private static String publicUrl;
+
+    /**
      * 用户名
      */
     private static String accessKey;
@@ -48,6 +58,33 @@ public class MinioConfig {
     public void setUrl(String url)
     {
         MinioConfig.url = url;
+    }
+
+    public static boolean isEnabled()
+    {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled)
+    {
+        MinioConfig.enabled = enabled;
+    }
+
+    /**
+     * 返回给前端的访问前缀：容器内 endpoint 与宿主机访问地址不同时用 public-url 覆盖。
+     */
+    public static String getPublicUrl()
+    {
+        if (publicUrl == null || publicUrl.trim().isEmpty())
+        {
+            return url;
+        }
+        return publicUrl.trim();
+    }
+
+    public void setPublicUrl(String publicUrl)
+    {
+        MinioConfig.publicUrl = publicUrl;
     }
 
     public static String getAccessKey()
@@ -95,6 +132,11 @@ public class MinioConfig {
     public ApplicationRunner minioBucketInitializer(MinioClient minioClient)
     {
         return args -> {
+            if (!enabled)
+            {
+                log.info("MinIO disabled, uploads fall back to local disk");
+                return;
+            }
             try
             {
                 if (!minioClient.bucketExists(BucketExistsArgs.builder().bucket(bucketName).build()))

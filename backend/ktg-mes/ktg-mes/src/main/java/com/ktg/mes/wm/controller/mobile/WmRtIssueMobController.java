@@ -18,7 +18,7 @@ import com.ktg.mes.wm.service.*;
 import com.ktg.mes.qc.service.impl.RtIssueInspectionDraftService;
 import com.ktg.mes.wm.mapper.PostingLockMapper;
 import com.ktg.mes.wm.service.impl.RtIssueExecuteService;
-import com.ktg.system.strategy.AutoCodeUtil;
+import com.ktg.system.service.CodeSequenceService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
 import org.apache.commons.collections.CollectionUtils;
@@ -57,7 +57,7 @@ public class WmRtIssueMobController extends BaseController {
     private IProWorkorderService proWorkorderService;
 
     @Autowired
-    private AutoCodeUtil autoCodeUtil;
+    private CodeSequenceService codeSequenceService;
 
     /**
      * 查询生产退料单头列表
@@ -102,7 +102,7 @@ public class WmRtIssueMobController extends BaseController {
                 return AjaxResult.error("退料单编号已存在");
             }
         }else {
-            wmRtIssue.setRtCode(autoCodeUtil.genSerialCode(UserConstants.RTISSUE_CODE,""));
+            wmRtIssue.setRtCode(codeSequenceService.generateCode(UserConstants.CODE_RULE_RT_ISSUE));
         }
 
 

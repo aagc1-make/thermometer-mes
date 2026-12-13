@@ -33,6 +33,7 @@
         <poi.version>4.1.2</poi.version>
         <velocity.version>1.7</velocity.version>
         <jwt.version>0.9.1</jwt.version>
+        <spring-boot.version>2.5.12</spring-boot.version>
     </properties>
 
     <!-- 依赖声明 -->
@@ -43,9 +44,22 @@
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
-                <version>2.5.12</version>
+                <version>${spring-boot.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+
+            <!-- COMP-01：统一排除 Logback，日志实现切换为 Log4j2（避免两套绑定冲突） -->
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-starter</artifactId>
+                <version>${spring-boot.version}</version>
+                <exclusions>
+                    <exclusion>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-starter-logging</artifactId>
+                    </exclusion>
+                </exclusions>
             </dependency>
 
             <!-- 阿里数据库连接池 -->
@@ -237,6 +251,12 @@
 
     <dependencies>
 
+        <!-- COMP-01：Log4j2 日志实现（替换默认 Logback），全局生效 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-log4j2</artifactId>
+        </dependency>
+
     </dependencies>
 
     <build>
@@ -255,6 +275,17 @@
     </build>
 
     <repositories>
+        <repository>
+            <id>offline-m2</id>
+            <name>Bundled Offline Maven Repo (Log4j2 2.17.2)</name>
+            <url>file://${maven.multiModuleProjectDirectory}/offline-m2</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
         <repository>
             <id>public</id>
             <name>aliyun nexus</name>

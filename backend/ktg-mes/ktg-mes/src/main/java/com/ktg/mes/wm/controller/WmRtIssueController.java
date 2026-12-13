@@ -6,6 +6,7 @@ import javax.servlet.http.HttpServletResponse;
 import cn.hutool.core.collection.CollUtil;
 import com.ktg.common.constant.UserConstants;
 import com.ktg.common.utils.StringUtils;
+import com.ktg.system.service.CodeSequenceService;
 import com.ktg.mes.wm.domain.*;
 import com.ktg.mes.wm.domain.tx.RtIssueTxBean;
 import com.ktg.mes.wm.service.*;
@@ -49,6 +50,8 @@ public class WmRtIssueController extends BaseController
     private PostingLockMapper postingLockMapper;
     @Autowired
     private IWmRtIssueService wmRtIssueService;
+    @Autowired
+    private CodeSequenceService codeSequenceService;
     @Autowired
     private RtIssueInspectionDraftService inspectionDrafts;
 
@@ -108,6 +111,8 @@ public class WmRtIssueController extends BaseController
             return AjaxResult.error("新增退料单必须为草稿状态");
         }
         wmRtIssue.setStatus(UserConstants.RTISSUE_STATUS_PREPARE);
+        // 退料单号由服务端统一取号，忽略前端传入值
+        wmRtIssue.setRtCode(codeSequenceService.ensureCode(UserConstants.CODE_RULE_RT_ISSUE, wmRtIssue.getRtCode()));
         if(UserConstants.NOT_UNIQUE.equals(wmRtIssueService.checkUnique(wmRtIssue))){
             return AjaxResult.error("退料单编号已存在");
         }

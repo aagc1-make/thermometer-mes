@@ -11,10 +11,6 @@ import com.ktg.mes.wm.domain.WmSalesOrder;
  */
 public interface WmSalesOrderMapper
 {
-    Long lockOrder(Long orderId);
-
-    int finishWhenShipped(Long noticeId);
-
     /**
      * 查询客户销售订单
      *

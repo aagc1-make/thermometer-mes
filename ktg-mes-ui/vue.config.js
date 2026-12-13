@@ -55,6 +55,12 @@ module.exports = {
           '^/ureport': '/ureport'
         }
       },
+      // UI-02 大屏推送：开发环境同样代理 WebSocket 长连接
+      '/websocket': {
+        target: backendTarget,
+        ws: true,
+        changeOrigin: true
+      },
     },
     disableHostCheck: true
   },

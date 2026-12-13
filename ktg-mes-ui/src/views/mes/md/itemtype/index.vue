@@ -1,7 +1,7 @@
 <template>
   <div class="app-container">
     <h1 class="mes-page-heading">物料产品分类</h1>
-    <el-form :model="queryParams" ref="queryForm" size="small" :inline="true" v-show="showSearch">
+    <mes-search-form ref="queryForm" :model="queryParams" :show-search="showSearch" @query="handleQuery" @reset="resetQuery">
       <el-form-item label="分类名称" prop="itemTypeName">
         <el-input
           v-model="queryParams.itemTypeName"
@@ -20,11 +20,7 @@
           />
         </el-select>
       </el-form-item>
-      <el-form-item>
-        <el-button class="mes-action--query" type="primary" icon="el-icon-search" size="mini" @click="handleQuery">查询</el-button>
-        <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
-      </el-form-item>
-    </el-form>
+    </mes-search-form>
 
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
@@ -39,10 +35,10 @@
       <right-toolbar :showSearch.sync="showSearch" @queryTable="getList"></right-toolbar>
     </el-row>
 
-    <el-table
+    <mes-pro-table
       v-if="refreshTable"
-      v-loading="loading"
       :data="itemTypeList"
+      :loading="loading"
       row-key="itemTypeId"
       :default-expand-all="isExpandAll"
       :tree-props="{children: 'children', hasChildren: 'hasChildren'}"
@@ -91,7 +87,7 @@
           >删除</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </mes-pro-table>
 
     <!-- 添加或修改物料分类对话框 -->
     <el-dialog :title="title" :visible.sync="open" width="600px" append-to-body>
