@@ -121,7 +121,7 @@
 
 | 项 | 现状 | 建议 |
 | :--- | :--- | :--- |
-| 火焰图 | 容器为 JRE 精简镜像，无 attach/JFR 能力，未产出标准火焰图 | 构建含 JDK 的 profiler sidecar 或加 `-XX:StartFlightRecording` 启动参数，在压测窗口内采集 JFR 并导出热点 |
+| 火焰图 | 已补齐基于 `eclipse-temurin:21-jdk` 的 `profiler` Sidecar（共享 `backend` PID 与 `/tmp`）、`JfrFlameGraphGenerator.java` 及 `scripts/capture-jfr-flamegraph.ps1` | 压测窗口执行 `docker compose --profile profiler run --rm profiler 30 mes-cpu` 或本机 `-Mode local` 即可直接产出 `.jfr`、`.folded`、交互式 `-flamegraph.html` 与 `-hotspots.md` |
 | Element UI 体积 | 整包引入约 675KB（gzip 166KB） | 引入 `babel-plugin-component` 按需注册 |
 | 静态资源压缩 | 仅 gzip | 换带 brotli 模块的 Nginx 下发 `.br` |
 | 对象存储 | 上传仍落本地 `upload`（LB-01 部分完成） | 部署 MinIO 并切换上传/下载链路 |

@@ -3,8 +3,13 @@ target/
 dist/
 build/
 *.jar
+# COMP-01：允许提交预置的 Log4j2 2.17.2 离线 Maven 仓库构件
+!backend/ktg-mes/offline-m2/**/*.jar
 *.war
 *.class
+
+# ===== JFR 原始录制文件（体积大，按需本地采集）=====
+perf/jfr/*.jfr
 
 # ===== 依赖 =====
 node_modules/

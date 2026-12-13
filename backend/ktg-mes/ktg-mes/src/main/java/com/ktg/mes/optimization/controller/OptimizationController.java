@@ -488,9 +488,9 @@ public class OptimizationController
     }
 
     /**
-     * 告警通道状态（OPS-05）：Webhook 配置、阈值、发送/抑制统计与最近告警
+     * 告警通道状态（OPS-05）：Webhook/SMTP 邮件配置、阈值、发送/抑制统计与最近告警
      */
-    @ApiOperation("告警通知状态：Webhook 配置/阈值/发送统计/最近告警")
+    @ApiOperation("告警通知状态：Webhook/SMTP 邮件配置/阈值/发送统计/最近告警")
     @GetMapping("/alert/status")
     public AjaxResult alertStatus()
     {
@@ -498,15 +498,16 @@ public class OptimizationController
     }
 
     /**
-     * 告警通道联调（OPS-05）：向 Webhook 发送测试通知，可传 url 指向本地回显服务
+     * 告警通道联调（OPS-05）：向 Webhook 和/或 SMTP 邮件发送测试通知
      */
-    @ApiOperation("告警联调：向 Webhook 发送测试通知（可传 url 演练）")
+    @ApiOperation("告警联调：向 Webhook / SMTP 邮件发送测试通知（可传 url 或 mailTo 演练）")
     @PostMapping("/alert/test")
     public AjaxResult alertTest(@RequestParam(value = "url", required = false) String url,
+            @RequestParam(value = "mailTo", required = false) String mailTo,
             @RequestParam(value = "title", required = false) String title,
             @RequestParam(value = "content", required = false) String content)
     {
-        return AjaxResult.success(alertNotifyService.test(url, title, content));
+        return AjaxResult.success(alertNotifyService.test(url, mailTo, title, content));
     }
 
     /**

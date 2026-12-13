@@ -33,7 +33,7 @@ import com.ktg.mes.optimization.db.ReplicaDelayMonitor;
 import com.ktg.mes.optimization.monitor.SlowSqlService;
 
 /**
- * 告警通知渠道（OPS-05）：阈值巡检 + 飞书/企业微信 Webhook 触达 + 冷却去重。
+ * 告警通知渠道（OPS-05）：阈值巡检 + 飞书/企业微信 Webhook 与 SMTP 邮件双通道触达 + 冷却去重。
  *
  * <p>巡检两个数据源：</p>
  * <ul>
@@ -44,7 +44,8 @@ import com.ktg.mes.optimization.monitor.SlowSqlService;
  *
  * <p>同一类告警在 {@code mes.alert.cooldown-seconds} 内只推送一次：三个实例共用 Redis
  * 冷却键 {@code mes:alert:cooldown:<type>}，由 SETNX 抢占，避免 Nginx 轮询到不同实例重复打扰；
- * Redis 不可用时退化为进程内冷却。未配置 Webhook 时告警降级为 WARN 日志，不影响业务。</p>
+ * Redis 不可用时退化为进程内冷却。支持飞书/企业微信 Webhook 与 SMTP 邮件独立或同时推送，
+ * 两者均未配置时降级为 WARN 日志，不影响业务。</p>
  *
  * @author ktg
  */
@@ -62,6 +63,18 @@ public class AlertNotifyService
 
     /** 飞书自定义机器人 Webhook；企业微信/自建网关同样接受该文本 JSON */
     private String webhook;
+
+    /** SMTP 邮件告警开关与连接参数 */
+    private boolean mailEnabled;
+    private String mailHost;
+    private int mailPort;
+    private String mailUsername;
+    private String mailPassword;
+    private String mailFrom;
+    private String mailTo;
+    private boolean mailSsl;
+    private boolean mailStarttls;
+    private int mailTimeoutMs;
 
     /** 同类告警冷却秒数，防止阈值持续越界时刷屏 */
     private long cooldownSeconds;
@@ -94,6 +107,8 @@ public class AlertNotifyService
 
     private final RestTemplate restTemplate = createRestTemplate();
 
+    private final SmtpMailClient smtpMailClient = new SmtpMailClient();
+
     private final String instanceId = System.getenv().getOrDefault("HOSTNAME",
             "local-" + Long.toHexString(System.nanoTime()));
 
@@ -105,6 +120,10 @@ public class AlertNotifyService
     private final AtomicLong failedCount = new AtomicLong();
 
     private final AtomicLong suppressedCount = new AtomicLong();
+
+    private final AtomicLong mailSentCount = new AtomicLong();
+
+    private final AtomicLong mailFailedCount = new AtomicLong();
 
     private final Deque<Map<String, Object>> recent = new ArrayDeque<>();
 
@@ -140,6 +159,16 @@ public class AlertNotifyService
             }
             enabled = environment.getProperty("mes.alert.enabled", Boolean.class, true);
             webhook = environment.getProperty("mes.alert.webhook", "");
+            mailEnabled = environment.getProperty("mes.alert.mail.enabled", Boolean.class, false);
+            mailHost = environment.getProperty("mes.alert.mail.host", "");
+            mailPort = environment.getProperty("mes.alert.mail.port", Integer.class, 465);
+            mailUsername = environment.getProperty("mes.alert.mail.username", "");
+            mailPassword = environment.getProperty("mes.alert.mail.password", "");
+            mailFrom = environment.getProperty("mes.alert.mail.from", "");
+            mailTo = environment.getProperty("mes.alert.mail.to", "");
+            mailSsl = environment.getProperty("mes.alert.mail.ssl", Boolean.class, true);
+            mailStarttls = environment.getProperty("mes.alert.mail.starttls", Boolean.class, false);
+            mailTimeoutMs = environment.getProperty("mes.alert.mail.timeout-ms", Integer.class, 5000);
             cooldownSeconds = environment.getProperty("mes.alert.cooldown-seconds", Long.class, 300L);
             replicaDelayAlertSeconds = environment.getProperty("mes.alert.replica-delay-seconds", Long.class, 2L);
             slowSqlAlertMs = environment.getProperty("mes.alert.slow-sql-ms", Long.class, 1000L);
@@ -264,16 +293,29 @@ public class AlertNotifyService
     }
 
     /**
-     * 发送测试通知：绕过 enable 开关与冷却，用于现场联调 Webhook。
+     * 发送测试通知：绕过 enable 开关与冷却，用于现场联调 Webhook / SMTP 邮件。
      */
     public Map<String, Object> test(String url, String title, String content)
     {
+        return test(url, null, title, content);
+    }
+
+    /**
+     * 发送测试通知（支持临时指定 Webhook URL 或收件邮箱地址）。
+     */
+    public Map<String, Object> test(String url, String overrideMailTo, String title, String content)
+    {
         ensureConfig();
-        String target = url == null || url.trim().isEmpty() ? webhook : url.trim();
-        String text = buildText("TEST", title == null || title.trim().isEmpty() ? "告警通道联调测试" : title.trim(),
-                content == null || content.trim().isEmpty() ? "这是一条测试告警，收到即表示通道可用" : content.trim());
-        Map<String, Object> data = deliver(target, text);
-        record("test", "TEST", "告警通道联调测试", text, data);
+        String targetUrl = url == null || url.trim().isEmpty() ? webhook : url.trim();
+        String targetMailTo = overrideMailTo == null || overrideMailTo.trim().isEmpty()
+                ? (isMailConfigured() ? mailTo : "")
+                : overrideMailTo.trim();
+        String resolvedTitle = title == null || title.trim().isEmpty() ? "告警通道联调测试" : title.trim();
+        String resolvedContent = content == null || content.trim().isEmpty()
+                ? "这是一条测试告警，收到即表示通道可用" : content.trim();
+        String text = buildText("TEST", resolvedTitle, resolvedContent);
+        Map<String, Object> data = deliver(targetUrl, targetMailTo, "[MES 告警][TEST] " + resolvedTitle, text);
+        record("test", "TEST", resolvedTitle, text, data);
         return data;
     }
 
@@ -283,12 +325,32 @@ public class AlertNotifyService
     public Map<String, Object> status()
     {
         ensureConfig();
+        boolean webhookReady = webhook != null && !webhook.trim().isEmpty();
+        boolean mailReady = isMailConfigured();
+        List<String> activeChannels = new ArrayList<>();
+        if (webhookReady)
+        {
+            activeChannels.add("feishu-webhook");
+        }
+        if (mailReady)
+        {
+            activeChannels.add("smtp-mail");
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("instance", instanceId);
         data.put("enabled", enabled);
-        data.put("channel", "feishu-webhook");
-        data.put("webhookConfigured", webhook != null && !webhook.trim().isEmpty());
+        data.put("channel", activeChannels.isEmpty() ? "feishu-webhook" : String.join("+", activeChannels));
+        data.put("channels", activeChannels);
+        data.put("webhookConfigured", webhookReady);
         data.put("webhook", mask(webhook));
+        data.put("mailEnabled", mailEnabled);
+        data.put("mailConfigured", mailReady);
+        data.put("mailHost", mailHost == null ? "" : mailHost.trim());
+        data.put("mailPort", mailPort);
+        data.put("mailFrom", maskEmail(mailFrom == null || mailFrom.trim().isEmpty() ? mailUsername : mailFrom));
+        data.put("mailTo", maskEmails(mailTo));
+        data.put("mailSsl", mailSsl);
+        data.put("mailStarttls", mailStarttls);
         data.put("cooldownSeconds", cooldownSeconds);
         data.put("replicaDelayThresholdSeconds", replicaDelayAlertSeconds);
         data.put("slowSqlThresholdMs", slowSqlAlertMs);
@@ -296,11 +358,13 @@ public class AlertNotifyService
         data.put("checkIntervalMs", checkIntervalMs);
         data.put("sentCount", sentCount.get());
         data.put("failedCount", failedCount.get());
+        data.put("mailSentCount", mailSentCount.get());
+        data.put("mailFailedCount", mailFailedCount.get());
         data.put("suppressedCount", suppressedCount.get());
         data.put("recent", recent());
-        if (webhook == null || webhook.trim().isEmpty())
+        if (!webhookReady && !mailReady)
         {
-            data.put("fallback", "未配置 Webhook，告警仅写 WARN 日志；设置 MES_ALERT_WEBHOOK 后自动推送");
+            data.put("fallback", "未配置 Webhook 与 SMTP 邮件，告警仅写 WARN 日志；设置 MES_ALERT_WEBHOOK 或 MES_ALERT_MAIL_* 后自动推送");
         }
         return data;
     }
@@ -323,26 +387,62 @@ public class AlertNotifyService
             return data;
         }
         data.put("cooldownHit", false);
-        Map<String, Object> delivered = deliver(webhook, buildText(level, title, content));
+        String subject = "[MES 告警][" + level + "] " + title;
+        String text = buildText(level, title, content);
+        Map<String, Object> delivered = deliver(webhook, isMailConfigured() ? mailTo : "", subject, text);
         data.putAll(delivered);
         record(type, level, title, content, data);
         return data;
     }
 
-    private Map<String, Object> deliver(String target, String text)
+    private Map<String, Object> deliver(String targetUrl, String targetMailTo, String subject, String text)
     {
-        Map<String, Object> data = new LinkedHashMap<>();
-        boolean configured = target != null && !target.trim().isEmpty();
-        data.put("target", mask(target));
-        if (!configured)
+        boolean webhookReady = targetUrl != null && !targetUrl.trim().isEmpty();
+        boolean mailReady = targetMailTo != null && !targetMailTo.trim().isEmpty()
+                && mailHost != null && !mailHost.trim().isEmpty();
+
+        if (!webhookReady && !mailReady)
         {
-            log.warn("[alert] 未配置 Webhook，告警降级为日志输出：{}", text.replace('\n', ' '));
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("target", "");
+            log.warn("[alert] 未配置 Webhook 与 SMTP 邮件，告警降级为日志输出：{}", text.replace('\n', ' '));
             data.put("channel", "log");
             data.put("ok", true);
             data.put("elapsedMs", 0L);
-            data.put("message", "未配置 Webhook，已写 WARN 日志");
+            data.put("message", "未配置 Webhook 与 SMTP 邮件，已写 WARN 日志");
             return data;
         }
+
+        if (webhookReady && !mailReady)
+        {
+            return deliverWebhook(targetUrl, text);
+        }
+        if (!webhookReady)
+        {
+            return deliverMail(targetMailTo, subject, text);
+        }
+
+        Map<String, Object> webhookResult = deliverWebhook(targetUrl, text);
+        Map<String, Object> mailResult = deliverMail(targetMailTo, subject, text);
+        Map<String, Object> combined = new LinkedHashMap<>();
+        combined.put("channel", "webhook+mail");
+        combined.put("target", webhookResult.get("target"));
+        combined.put("mailTo", maskEmails(targetMailTo));
+        combined.put("httpStatus", webhookResult.get("httpStatus"));
+        combined.put("smtpCode", mailResult.get("smtpCode"));
+        combined.put("ok", Boolean.TRUE.equals(webhookResult.get("ok"))
+                && Boolean.TRUE.equals(mailResult.get("ok")));
+        combined.put("elapsedMs", longValue(webhookResult.get("elapsedMs"))
+                + longValue(mailResult.get("elapsedMs")));
+        combined.put("webhook", webhookResult);
+        combined.put("mail", mailResult);
+        return combined;
+    }
+
+    private Map<String, Object> deliverWebhook(String target, String text)
+    {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("target", mask(target));
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("msg_type", "text");
         payload.put("content", Collections.singletonMap("text", text));
@@ -374,6 +474,43 @@ public class AlertNotifyService
         }
         data.put("elapsedMs", System.currentTimeMillis() - start);
         return data;
+    }
+
+    private Map<String, Object> deliverMail(String targetMailTo, String subject, String text)
+    {
+        SmtpMailClient.MailConfig config = new SmtpMailClient.MailConfig();
+        config.setHost(mailHost);
+        config.setPort(mailPort);
+        config.setUsername(mailUsername);
+        config.setPassword(mailPassword);
+        config.setFrom(mailFrom);
+        config.setTo(targetMailTo);
+        config.setSsl(mailSsl);
+        config.setStarttls(mailStarttls);
+        config.setTimeoutMs(mailTimeoutMs);
+
+        Map<String, Object> data = smtpMailClient.send(config, subject, text);
+        data.put("channel", "mail");
+        data.put("target", maskEmails(targetMailTo));
+        boolean ok = Boolean.TRUE.equals(data.get("ok"));
+        if (ok)
+        {
+            mailSentCount.incrementAndGet();
+        }
+        else
+        {
+            mailFailedCount.incrementAndGet();
+            failedCount.incrementAndGet();
+            log.warn("[alert] SMTP 邮件推送失败：{}", data.get("error"));
+        }
+        return data;
+    }
+
+    private boolean isMailConfigured()
+    {
+        return mailEnabled
+                && mailHost != null && !mailHost.trim().isEmpty()
+                && mailTo != null && !mailTo.trim().isEmpty();
     }
 
     private String buildText(String level, String title, String content)
@@ -469,6 +606,37 @@ public class AlertNotifyService
             return trimmed;
         }
         return trimmed.substring(0, index + 1) + "****";
+    }
+
+    private String maskEmails(String raw)
+    {
+        List<String> list = SmtpMailClient.parseRecipients(raw);
+        if (list.isEmpty())
+        {
+            return "";
+        }
+        List<String> masked = new ArrayList<>(list.size());
+        for (String email : list)
+        {
+            masked.add(maskEmail(email));
+        }
+        return String.join(",", masked);
+    }
+
+    private String maskEmail(String email)
+    {
+        if (email == null || email.trim().isEmpty())
+        {
+            return "";
+        }
+        String trimmed = email.trim();
+        int at = trimmed.indexOf('@');
+        if (at <= 1)
+        {
+            return "***" + (at >= 0 ? trimmed.substring(at) : "");
+        }
+        int keep = Math.min(2, at);
+        return trimmed.substring(0, keep) + "***" + trimmed.substring(at);
     }
 
     private String snippet(String body)

@@ -232,12 +232,26 @@ services:
       MES_RABBIT_PORT: "5672"
       MES_RABBIT_USER: ${RABBITMQ_USER:-mes}
       MES_RABBIT_PASSWORD: ${RABBITMQ_PASSWORD:-mes}
-      # OPS-05 告警通知：飞书/企业微信机器人 Webhook（留空则仅写 WARN 日志）
+      # OPS-05 告警通知：飞书/企业微信机器人 Webhook + SMTP 邮件双通道（均留空则写 WARN 日志）
       MES_ALERT_ENABLED: "true"
       MES_ALERT_WEBHOOK: ${MES_ALERT_WEBHOOK:-}
+      MES_ALERT_MAIL_ENABLED: ${MES_ALERT_MAIL_ENABLED:-false}
+      MES_ALERT_MAIL_HOST: ${MES_ALERT_MAIL_HOST:-}
+      MES_ALERT_MAIL_PORT: ${MES_ALERT_MAIL_PORT:-465}
+      MES_ALERT_MAIL_USERNAME: ${MES_ALERT_MAIL_USERNAME:-}
+      MES_ALERT_MAIL_PASSWORD: ${MES_ALERT_MAIL_PASSWORD:-}
+      MES_ALERT_MAIL_FROM: ${MES_ALERT_MAIL_FROM:-}
+      MES_ALERT_MAIL_TO: ${MES_ALERT_MAIL_TO:-}
+      MES_ALERT_MAIL_SSL: ${MES_ALERT_MAIL_SSL:-true}
+      MES_ALERT_MAIL_STARTTLS: ${MES_ALERT_MAIL_STARTTLS:-false}
       MES_ALERT_COOLDOWN: ${MES_ALERT_COOLDOWN:-300}
       MES_ALERT_REPLICA_DELAY: ${MES_ALERT_REPLICA_DELAY:-2}
       MES_ALERT_CHECK_INTERVAL: ${MES_ALERT_CHECK_INTERVAL:-30000}
+      # OPS-04/05 JVM 启动参数（可按需传入 -XX:StartFlightRecording 等）
+      JAVA_OPTS: ${MES_JAVA_OPTS:-}
+    volumes:
+      - backend-tmp:/tmp
+      - ./perf/jfr:/app/jfr
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     depends_on:
@@ -307,6 +321,23 @@ services:
       - backend2
       - backend3
 
+  # OPS-04/05 可选 JFR 火焰图采集 Sidecar（共享 backend PID 命名空间与 /tmp，按需运行）：
+  #   docker compose --profile profiler run --rm profiler 30 mes-cpu
+  profiler:
+    profiles: ["profiler"]
+    build:
+      context: .
+      dockerfile: docker/profiler/Dockerfile
+    image: ktg-mes-profiler:3.8.2
+    container_name: ktg-mes-profiler
+    pid: "service:backend"
+    volumes:
+      - backend-tmp:/tmp
+      - ./perf/jfr:/app/jfr
+    depends_on:
+      backend:
+        condition: service_healthy
+
 volumes:
   mysql-master-data:
   mysql-slave1-data:
@@ -315,3 +346,4 @@ volumes:
   rabbitmq-data:
   neo4j-data:
   minio-data:
+  backend-tmp:

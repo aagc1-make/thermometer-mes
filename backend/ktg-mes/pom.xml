@@ -276,6 +276,17 @@
 
     <repositories>
         <repository>
+            <id>offline-m2</id>
+            <name>Bundled Offline Maven Repo (Log4j2 2.17.2)</name>
+            <url>file://${maven.multiModuleProjectDirectory}/offline-m2</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+        <repository>
             <id>public</id>
             <name>aliyun nexus</name>
             <url>https://maven.aliyun.com/repository/public</url>
