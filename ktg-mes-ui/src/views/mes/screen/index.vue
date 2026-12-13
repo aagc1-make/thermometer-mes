@@ -9,6 +9,8 @@
           <span>刷新：30s</span>
           <span class="ds-sep">|</span>
           <span>推送：{{ wsStatus }}</span>
+          <span class="ds-sep">|</span>
+          <span>设备事件：{{ deviceEvent ? deviceEvent.deviceCode + ' ' + deviceEvent.status : '等待中' }}</span>
         </div>
         <h1 class="ds-head__title">红外测温枪 MES · 生产运行大屏</h1>
         <div class="ds-head__side ds-head__side--right">
@@ -136,6 +138,7 @@ export default {
       fallbackTimer: null,
       reloadTimer: null,
       lastPushAt: '-',
+      deviceEvent: null,
       updatedAt: '-',
       charts: {},
       workorderRows: [],
@@ -237,6 +240,11 @@ export default {
           return
         }
         this.lastPushAt = evt.time || '-'
+        // MQ-04：设备事件走 RabbitMQ -> Redis 广播 -> WebSocket，直接更新事件条
+        if (evt.type === 'device' && evt.data) {
+          this.deviceEvent = evt.data
+          return
+        }
         this.scheduleReload()
       }
       this.ws.onclose = () => {

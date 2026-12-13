@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 42 项、部分完成 2 项、待开发 19 项（截至 2026-12-13，Batch13 后）。
+**当前状态汇总**：已完成 46 项、部分完成 2 项、待开发 15 项（截至 2026-12-13，Batch14 后）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -121,10 +121,10 @@
 | GRAPH-03 | Neo4j | 可视化与故障回退 | P2 | 阶段3 | 力导向图；宕机降级查 MySQL。 | 降级返回结构与图查询同构，前端不报错。 | GRAPH-01 | | 已完成 | `GET /graph/overview` 返回 46 节点/33 关系；静态力导向页 `graph-dashboard.html` 已部署（支持拖拽、点击高亮、批次溯源）；`docker stop ktg-neo4j` 后批次链路与总览自动回退 MySQL，字段同构（46 节点/31 关系），`fallbackReason` 明确提示；见 Batch13 |
 | GRAPH-04 | Neo4j | 全量迁移初始化 | P1 | 阶段2 | 首次全量导入核心数据。 | 节点/关系数量与 MySQL 对账一致。 | GRAPH-01 | | 已完成 | `POST /graph/import` 耗时 2620ms：MySQL 与 Neo4j 计数完全一致（订单 2、工单 2、批次 19、物料 17、质检 4、发货 2），`reconciled=true`；关系 7 类共 33 条（GENERATES_WORKORDER 2、PRODUCES_ITEM 2、PRODUCES_BATCH 2、OF_ITEM 19、HAS_OQC 2、INSPECTS_ITEM 4、HAS_SHIPMENT 2）；见 Batch13 |
 | GRAPH-05 | Neo4j | 知识与业务图谱隔离 | P2 | 阶段2 | 利用 Label 隔离现有知识库和新建业务图谱。 | 业务数据不污染知识库检索。 | GRAPH-01 | | 已完成 | 业务节点统一 `Mes*` 标签，全量导入仅 `MATCH (n) WHERE n:Mes* DETACH DELETE n`，不触碰知识库 `KbEntity`；知识库检索仍按原有命名空间过滤，业务标签不参与；见 Batch13 |
-| MQ-01 | 消息 | 异步链路改造 | P1 | 阶段2 | 订单确认投递 MQ 异步生成工单，含补偿机制。 | 接口响应降至 200ms，下游失败有重试。 | BASE-01 | | 待开发 | |
-| MQ-02 | 消息 | 幂等与死信处理 | P1 | 阶段2 | Redis SETNX 防重复；死信队列人工补偿。 | 重复投递仅新增一条记录。 | MQ-01 | | 待开发 | |
-| MQ-03 | 消息 | Outbox 可靠投递 | P1 | 阶段3 | 保证业务成功消息绝对不丢。 | 断网恢复后，积压消息成功消费。 | MQ-01 | | 待开发 | |
-| MQ-04 | 消息 | 设备事件大屏推送 | P2 | 阶段3 | 打通 `iot.original.mes` 到 WebSocket 大屏。 | 设备状态秒级展示。 | UI-02 | | 待开发 | |
+| MQ-01 | 消息 | 异步链路改造 | P1 | 阶段2 | 订单确认投递 MQ 异步生成工单，含补偿机制。 | 接口响应降至 200ms，下游失败有重试。 | BASE-01 | | 已完成 | Outbox 落库即返回：实测 HTTP 57ms、服务端 45ms（稳定场景）；订单 7 异步生成工单 1 张、OQC 1 张、发货通知 1 张；消费失败按 0.5s/1s/2s 重试 3 次；见 Batch14 |
+| MQ-02 | 消息 | 幂等与死信处理 | P1 | 阶段2 | Redis SETNX 防重复；死信队列人工补偿。 | 重复投递仅新增一条记录。 | MQ-01 | | 已完成 | 重复投递同一 `messageId` 后 `mes_mq_consume_log` 仍只有 1 条（唯一键 + Redis 占位）；`/demo/fail` 重试 3 次进入 `mes.order.dlq`（实测 3 条），`/demo/fail/recover` + `/dlq/replay` 后 DLQ 归 0、消息状态 DONE；见 Batch14 |
+| MQ-03 | 消息 | Outbox 可靠投递 | P1 | 阶段3 | 保证业务成功消息绝对不丢。 | 断网恢复后，积压消息成功消费。 | MQ-01 | | 已完成 | 停 `ktg-rabbitmq` 后提交订单确认：服务端 25ms 返回，Outbox `failed=1` 持续重试；恢复后 T+24s 消息 DONE，订单 6 转 PRODUCING 并生成工单；`/mq/outbox` 可查积压与重试状态；见 Batch14 |
+| MQ-04 | 消息 | 设备事件大屏推送 | P2 | 阶段3 | 打通 `iot.original.mes` 到 WebSocket 大屏。 | 设备状态秒级展示。 | UI-02 | | 已完成 | `/mq/device/event` 发布设备事件 → RabbitMQ `iot.original.mes` → Redis 广播 → WebSocket；实测客户端收到 `{"type":"device","action":"mq","data":{"deviceCode":"EQ-001","status":"RUNNING","temperature":36.8}}`，大屏头部显示设备事件；见 Batch14 |
 
 ### 7. 智能运维、质量保证与交付 (OPS / QA / DEL / DOC)
 

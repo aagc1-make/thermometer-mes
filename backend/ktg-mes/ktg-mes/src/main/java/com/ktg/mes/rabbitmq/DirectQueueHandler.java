@@ -1,28 +1,40 @@
 package com.ktg.mes.rabbitmq;
 
-import com.ktg.mes.websocket.MesWebSocket;
+import java.util.Map;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ktg.mes.optimization.push.ScreenEventPublisher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
  * 直连队列 处理器
  *
+ * <p>MQ-04：设备事件从 RabbitMQ 进入后，交给 {@link ScreenEventPublisher}
+ * 走 Redis Pub/Sub 广播到三个实例，再推给各自的大屏 WebSocket 连接。</p>
+ *
  * @author raft
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(prefix = "spring.rabbitmq", name = "enabled", havingValue = "true")
 public class DirectQueueHandler {
 
-    @RabbitListener(queues = "iot.original.mes")
+    @Autowired
+    private ScreenEventPublisher screenEventPublisher;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @RabbitListener(queues = "iot.original.mes", autoStartup = "${MES_MQ_ENABLED:false}")
     public void directHandlerRegister_origin(String message) {
         try {
-//            log.info("Mes:消息队列，拉取原始数据：{}", message);
-            MesWebSocket.pushData(message);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> data = objectMapper.readValue(message, Map.class);
+            screenEventPublisher.publish("device", "mq", data);
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            log.warn("[mq] 设备事件处理失败：{}", e.getMessage());
         }
     }
 }

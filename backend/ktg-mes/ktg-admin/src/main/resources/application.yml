@@ -48,12 +48,12 @@ logging:
 # Spring配置
 spring:
   rabbitmq:
-    enabled: false # 是否启用RabbitMQ
-    host: localhost # RabbitMQ 服务的地址
-    port: 5672 # RabbitMQ 服务的端口
-    username: mes # RabbitMQ 服务的账号
-    password: mes # RabbitMQ 服务的密码
-    virtual-host: / # 默认虚拟主机
+    host: ${MES_RABBIT_HOST:localhost} # RabbitMQ 服务的地址
+    port: ${MES_RABBIT_PORT:5672} # RabbitMQ 服务的端口
+    username: ${MES_RABBIT_USER:mes} # RabbitMQ 服务的账号
+    password: ${MES_RABBIT_PASSWORD:mes} # RabbitMQ 服务的密码
+    virtual-host: ${MES_RABBIT_VHOST:/} # 默认虚拟主机
+    connection-timeout: 2s # 断网时快速失败，交给 Outbox 重试
     consumer:
       batchSize: 100 # 消费者每次拉取消息的数量
   # 资源信息
@@ -164,6 +164,9 @@ minio:
 #   MES_AI_KEY     DeepSeek 主模型（意图识别，质量优先）
 #   MES_AI_FB_KEY  智谱 GLM-4-Flash 兜底（免费，主模型失败时切换）
 mes:
+  # 消息队列优化开关（MQ-01~04）：与 Spring Boot 的 spring.rabbitmq 命名空间隔离
+  mq:
+    enabled: ${MES_MQ_ENABLED:false}
   # 优化功能：RMI 远程订单查询
   rmi:
     enabled: true
