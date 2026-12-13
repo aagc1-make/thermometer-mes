@@ -144,90 +144,8 @@ public class BusinessGraphService
         {
             clearBusinessGraph();
 
-            List<Map<String, Object>> orderRows = new ArrayList<>();
-            for (Map<String, Object> row : orders)
-            {
-                orderRows.add(map("code", row.get("order_code"), "name", row.get("client_name"),
-                        "status", row.get("status")));
-            }
-            graphClient.query("UNWIND $rows AS row MERGE (n:MesSalesOrder {code:row.code}) "
-                    + "SET n.name=row.name, n.status=row.status", map("rows", orderRows));
-
-            List<Map<String, Object>> workorderRows = new ArrayList<>();
-            for (Map<String, Object> row : workorders)
-            {
-                workorderRows.add(map("code", row.get("workorder_code"), "name", row.get("workorder_name"),
-                        "status", row.get("status"), "quantity", row.get("quantity"),
-                        "productCode", row.get("product_code")));
-            }
-            graphClient.query("UNWIND $rows AS row MERGE (n:MesWorkorder {code:row.code}) "
-                    + "SET n.name=row.name, n.status=row.status, n.quantity=row.quantity, n.productCode=row.productCode",
-                    map("rows", workorderRows));
-
-            List<Map<String, Object>> batchRows = new ArrayList<>();
-            for (Map<String, Object> row : batches)
-            {
-                batchRows.add(map("code", row.get("batch_code"), "itemCode", row.get("item_code"),
-                        "name", row.get("batch_code")));
-            }
-            graphClient.query("UNWIND $rows AS row MERGE (n:MesBatch {code:row.code}) "
-                    + "SET n.itemCode=row.itemCode, n.name=row.name", map("rows", batchRows));
-
-            List<Map<String, Object>> itemRows = new ArrayList<>();
-            for (String code : itemCodes)
-            {
-                itemRows.add(map("code", code, "name", itemNames.getOrDefault(code, code)));
-            }
-            graphClient.query("UNWIND $rows AS row MERGE (n:MesItem {code:row.code}) SET n.name=row.name",
-                    map("rows", itemRows));
-
-            List<Map<String, Object>> oqcRows = new ArrayList<>();
-            for (Map<String, Object> row : oqc)
-            {
-                oqcRows.add(map("code", row.get("oqc_code"), "status", row.get("status"),
-                        "result", row.get("check_result"), "itemCode", row.get("item_code")));
-            }
-            graphClient.query("UNWIND $rows AS row MERGE (n:MesOqc {code:row.code}) "
-                    + "SET n.status=row.status, n.result=row.result, n.itemCode=row.itemCode",
-                    map("rows", oqcRows));
-
-            List<Map<String, Object>> shipmentRows = new ArrayList<>();
-            for (Map<String, Object> row : shipments)
-            {
-                shipmentRows.add(map("code", row.get("notice_code"), "status", row.get("status")));
-            }
-            graphClient.query("UNWIND $rows AS row MERGE (n:MesShipment {code:row.code}) SET n.status=row.status",
-                    map("rows", shipmentRows));
-
-            Map<String, Long> relations = new LinkedHashMap<>();
-            relations.put("GENERATES_WORKORDER", relate(
-                    "UNWIND $rows AS row MATCH (o:MesSalesOrder {code:row.order}), (w:MesWorkorder {code:row.workorder}) "
-                            + "MERGE (o)-[:GENERATES_WORKORDER]->(w)",
-                    pairRows("order", workorders, "source_code", "workorder", "workorder_code")));
-            relations.put("PRODUCES_ITEM", relate(
-                    "UNWIND $rows AS row MATCH (w:MesWorkorder {code:row.workorder}), (i:MesItem {code:row.item}) "
-                            + "MERGE (w)-[:PRODUCES_ITEM]->(i)",
-                    pairRows("workorder", workorders, "workorder_code", "item", "product_code")));
-            relations.put("PRODUCES_BATCH", relate(
-                    "UNWIND $rows AS row MATCH (w:MesWorkorder {code:row.workorder}), (b:MesBatch {code:row.batch}) "
-                            + "MERGE (w)-[:PRODUCES_BATCH]->(b)",
-                    pairRows("workorder", batches, "workorder_code", "batch", "batch_code")));
-            relations.put("OF_ITEM", relate(
-                    "UNWIND $rows AS row MATCH (b:MesBatch {code:row.batch}), (i:MesItem {code:row.item}) "
-                            + "MERGE (b)-[:OF_ITEM]->(i)",
-                    pairRows("batch", batches, "batch_code", "item", "item_code")));
-            relations.put("HAS_OQC", relate(
-                    "UNWIND $rows AS row MATCH (o:MesSalesOrder {code:row.order}), (q:MesOqc {code:row.oqc}) "
-                            + "MERGE (o)-[:HAS_OQC]->(q)",
-                    salesOrderOqcPairs(oqc)));
-            relations.put("INSPECTS_ITEM", relate(
-                    "UNWIND $rows AS row MATCH (q:MesOqc {code:row.oqc}), (i:MesItem {code:row.item}) "
-                            + "MERGE (q)-[:INSPECTS_ITEM]->(i)",
-                    pairRows("oqc", oqc, "oqc_code", "item", "item_code")));
-            relations.put("HAS_SHIPMENT", relate(
-                    "UNWIND $rows AS row MATCH (o:MesSalesOrder {code:row.order}), (s:MesShipment {code:row.shipment}) "
-                            + "MERGE (o)-[:HAS_SHIPMENT]->(s)",
-                    pairRows("order", shipments, "so_code", "shipment", "notice_code")));
+            writeNodes(orders, workorders, batches, itemCodes, itemNames, oqc, shipments);
+            Map<String, Long> relations = writeRelations(workorders, batches, oqc, shipments);
 
             Map<String, Object> mysqlCounts = new LinkedHashMap<>();
             mysqlCounts.put("MesSalesOrder", orders.size());
@@ -261,6 +179,112 @@ public class BusinessGraphService
         {
             throw new IllegalStateException("全量导入 Neo4j 失败：" + e.getMessage(), e);
         }
+    }
+
+    /**
+     * GRAPH-02：按订单增量同步整条业务链（订单→工单→批次/物料/质检/发货）。
+     *
+     * <p>全部使用 MERGE 写入：重复事件不会重复建点，也不会删除其它订单的节点。</p>
+     */
+    public Map<String, Object> upsertOrderChain(String orderCode) throws IOException
+    {
+        String code = orderCode == null ? "" : orderCode.trim();
+        if (code.isEmpty())
+        {
+            throw new IllegalArgumentException("orderCode 不能为空");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("orderCode", code);
+        List<Map<String, Object>> orders = jdbcTemplate.queryForList(
+                "SELECT order_code, client_name, status FROM wm_sales_order WHERE order_code = ?", code);
+        if (orders.isEmpty())
+        {
+            result.put("found", false);
+            return result;
+        }
+        List<Map<String, Object>> workorders = jdbcTemplate.queryForList(
+                "SELECT workorder_code, workorder_name, source_code, product_code, status, quantity "
+                        + "FROM pro_workorder WHERE source_code = ?", code);
+        List<Map<String, Object>> batches = jdbcTemplate.queryForList(
+                "SELECT batch_code, item_code, workorder_code FROM wm_batch WHERE workorder_code IN "
+                        + "(SELECT workorder_code FROM pro_workorder WHERE source_code = ?)", code);
+        List<Map<String, Object>> oqc = jdbcTemplate.queryForList(
+                "SELECT oqc_code, source_doc_type, source_doc_code, item_code, check_result, status "
+                        + "FROM qc_oqc WHERE source_doc_type = 'SALES_ORDER' AND source_doc_code = ?", code);
+        List<Map<String, Object>> shipments = jdbcTemplate.queryForList(
+                "SELECT notice_code, so_code, status FROM wm_sales_notice WHERE so_code = ?", code);
+
+        Set<String> itemCodes = new LinkedHashSet<>();
+        for (Map<String, Object> row : workorders)
+        {
+            addIfPresent(itemCodes, row.get("product_code"));
+        }
+        for (Map<String, Object> row : batches)
+        {
+            addIfPresent(itemCodes, row.get("item_code"));
+        }
+        for (Map<String, Object> row : oqc)
+        {
+            addIfPresent(itemCodes, row.get("item_code"));
+        }
+
+        writeNodes(orders, workorders, batches, itemCodes, loadItemNames(itemCodes), oqc, shipments);
+        result.put("found", true);
+        result.put("workorders", workorders.size());
+        result.put("batches", batches.size());
+        result.put("items", itemCodes.size());
+        result.put("oqc", oqc.size());
+        result.put("shipments", shipments.size());
+        result.put("relations", writeRelations(workorders, batches, oqc, shipments));
+        return result;
+    }
+
+    /**
+     * GRAPH-02：按工单增量同步（工单新增 5 秒内生成节点）。
+     */
+    public Map<String, Object> upsertWorkorderChain(String workorderCode) throws IOException
+    {
+        String code = workorderCode == null ? "" : workorderCode.trim();
+        if (code.isEmpty())
+        {
+            throw new IllegalArgumentException("workorderCode 不能为空");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("workorderCode", code);
+        List<Map<String, Object>> workorders = jdbcTemplate.queryForList(
+                "SELECT workorder_code, workorder_name, source_code, product_code, status, quantity "
+                        + "FROM pro_workorder WHERE workorder_code = ?", code);
+        if (workorders.isEmpty())
+        {
+            result.put("found", false);
+            return result;
+        }
+        String orderCode = string(workorders.get(0).get("source_code"));
+        List<Map<String, Object>> orders = orderCode.isEmpty() ? new ArrayList<>()
+                : jdbcTemplate.queryForList(
+                        "SELECT order_code, client_name, status FROM wm_sales_order WHERE order_code = ?", orderCode);
+        List<Map<String, Object>> batches = jdbcTemplate.queryForList(
+                "SELECT batch_code, item_code, workorder_code FROM wm_batch WHERE workorder_code = ?", code);
+
+        Set<String> itemCodes = new LinkedHashSet<>();
+        for (Map<String, Object> row : workorders)
+        {
+            addIfPresent(itemCodes, row.get("product_code"));
+        }
+        for (Map<String, Object> row : batches)
+        {
+            addIfPresent(itemCodes, row.get("item_code"));
+        }
+
+        List<Map<String, Object>> noOqc = new ArrayList<>();
+        List<Map<String, Object>> noShipment = new ArrayList<>();
+        writeNodes(orders, workorders, batches, itemCodes, loadItemNames(itemCodes), noOqc, noShipment);
+        result.put("found", true);
+        result.put("salesOrderCode", orderCode);
+        result.put("batches", batches.size());
+        result.put("items", itemCodes.size());
+        result.put("relations", writeRelations(workorders, batches, noOqc, noShipment));
+        return result;
     }
 
     /**
@@ -451,6 +475,112 @@ public class BusinessGraphService
         result.put("nodes", nodes.values());
         result.put("edges", edges);
         return result;
+    }
+
+    private void writeNodes(List<Map<String, Object>> orders, List<Map<String, Object>> workorders,
+            List<Map<String, Object>> batches, Set<String> itemCodes, Map<String, String> itemNames,
+            List<Map<String, Object>> oqc, List<Map<String, Object>> shipments) throws IOException
+    {
+        List<Map<String, Object>> orderRows = new ArrayList<>();
+        for (Map<String, Object> row : orders)
+        {
+            orderRows.add(map("code", row.get("order_code"), "name", row.get("client_name"),
+                    "status", row.get("status")));
+        }
+        graphClient.query("UNWIND $rows AS row MERGE (n:MesSalesOrder {code:row.code}) "
+                + "SET n.name=row.name, n.status=row.status", map("rows", orderRows));
+
+        List<Map<String, Object>> workorderRows = new ArrayList<>();
+        for (Map<String, Object> row : workorders)
+        {
+            workorderRows.add(map("code", row.get("workorder_code"), "name", row.get("workorder_name"),
+                    "status", row.get("status"), "quantity", row.get("quantity"),
+                    "productCode", row.get("product_code")));
+        }
+        graphClient.query("UNWIND $rows AS row MERGE (n:MesWorkorder {code:row.code}) "
+                + "SET n.name=row.name, n.status=row.status, n.quantity=row.quantity, n.productCode=row.productCode",
+                map("rows", workorderRows));
+
+        List<Map<String, Object>> batchRows = new ArrayList<>();
+        for (Map<String, Object> row : batches)
+        {
+            batchRows.add(map("code", row.get("batch_code"), "itemCode", row.get("item_code"),
+                    "name", row.get("batch_code")));
+        }
+        graphClient.query("UNWIND $rows AS row MERGE (n:MesBatch {code:row.code}) "
+                + "SET n.itemCode=row.itemCode, n.name=row.name", map("rows", batchRows));
+
+        List<Map<String, Object>> itemRows = new ArrayList<>();
+        for (String code : itemCodes)
+        {
+            itemRows.add(map("code", code, "name", itemNames.getOrDefault(code, code)));
+        }
+        graphClient.query("UNWIND $rows AS row MERGE (n:MesItem {code:row.code}) SET n.name=row.name",
+                map("rows", itemRows));
+
+        List<Map<String, Object>> oqcRows = new ArrayList<>();
+        for (Map<String, Object> row : oqc)
+        {
+            oqcRows.add(map("code", row.get("oqc_code"), "status", row.get("status"),
+                    "result", row.get("check_result"), "itemCode", row.get("item_code")));
+        }
+        graphClient.query("UNWIND $rows AS row MERGE (n:MesOqc {code:row.code}) "
+                + "SET n.status=row.status, n.result=row.result, n.itemCode=row.itemCode",
+                map("rows", oqcRows));
+
+        List<Map<String, Object>> shipmentRows = new ArrayList<>();
+        for (Map<String, Object> row : shipments)
+        {
+            shipmentRows.add(map("code", row.get("notice_code"), "status", row.get("status")));
+        }
+        graphClient.query("UNWIND $rows AS row MERGE (n:MesShipment {code:row.code}) SET n.status=row.status",
+                map("rows", shipmentRows));
+    }
+
+    private Map<String, Long> writeRelations(List<Map<String, Object>> workorders,
+            List<Map<String, Object>> batches, List<Map<String, Object>> oqc,
+            List<Map<String, Object>> shipments) throws IOException
+    {
+        Map<String, Long> relations = new LinkedHashMap<>();
+        relations.put("GENERATES_WORKORDER", relate(
+                "UNWIND $rows AS row MATCH (o:MesSalesOrder {code:row.order}), (w:MesWorkorder {code:row.workorder}) "
+                        + "MERGE (o)-[:GENERATES_WORKORDER]->(w)",
+                pairRows("order", workorders, "source_code", "workorder", "workorder_code")));
+        relations.put("PRODUCES_ITEM", relate(
+                "UNWIND $rows AS row MATCH (w:MesWorkorder {code:row.workorder}), (i:MesItem {code:row.item}) "
+                        + "MERGE (w)-[:PRODUCES_ITEM]->(i)",
+                pairRows("workorder", workorders, "workorder_code", "item", "product_code")));
+        relations.put("PRODUCES_BATCH", relate(
+                "UNWIND $rows AS row MATCH (w:MesWorkorder {code:row.workorder}), (b:MesBatch {code:row.batch}) "
+                        + "MERGE (w)-[:PRODUCES_BATCH]->(b)",
+                pairRows("workorder", batches, "workorder_code", "batch", "batch_code")));
+        relations.put("OF_ITEM", relate(
+                "UNWIND $rows AS row MATCH (b:MesBatch {code:row.batch}), (i:MesItem {code:row.item}) "
+                        + "MERGE (b)-[:OF_ITEM]->(i)",
+                pairRows("batch", batches, "batch_code", "item", "item_code")));
+        relations.put("HAS_OQC", relate(
+                "UNWIND $rows AS row MATCH (o:MesSalesOrder {code:row.order}), (q:MesOqc {code:row.oqc}) "
+                        + "MERGE (o)-[:HAS_OQC]->(q)",
+                salesOrderOqcPairs(oqc)));
+        relations.put("INSPECTS_ITEM", relate(
+                "UNWIND $rows AS row MATCH (q:MesOqc {code:row.oqc}), (i:MesItem {code:row.item}) "
+                        + "MERGE (q)-[:INSPECTS_ITEM]->(i)",
+                pairRows("oqc", oqc, "oqc_code", "item", "item_code")));
+        relations.put("HAS_SHIPMENT", relate(
+                "UNWIND $rows AS row MATCH (o:MesSalesOrder {code:row.order}), (s:MesShipment {code:row.shipment}) "
+                        + "MERGE (o)-[:HAS_SHIPMENT]->(s)",
+                pairRows("order", shipments, "so_code", "shipment", "notice_code")));
+        return relations;
+    }
+
+    private Map<String, String> loadItemNames(Collection<String> itemCodes)
+    {
+        Map<String, String> itemNames = new LinkedHashMap<>();
+        for (String code : itemCodes)
+        {
+            itemNames.put(code, itemName(code));
+        }
+        return itemNames;
     }
 
     private long relate(String statement, List<Map<String, Object>> rows)

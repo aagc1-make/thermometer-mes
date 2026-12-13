@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ktg.common.utils.StringUtils;
+import com.ktg.mes.optimization.graph.GraphIncrementalSyncService;
 import com.ktg.mes.optimization.mq.mapper.MqConsumeLogMapper;
 import com.ktg.mes.wm.service.IWmSalesOrderService;
 
@@ -39,6 +40,9 @@ public class OrderConfirmConsumer
 
     @Autowired
     private MqOutboxService outboxService;
+
+    @Autowired
+    private GraphIncrementalSyncService graphIncrementalSyncService;
 
     @RabbitListener(queues = MqConstants.ORDER_QUEUE, containerFactory = "mesListenerContainerFactory",
             autoStartup = "${MES_MQ_ENABLED:false}")
@@ -82,6 +86,8 @@ public class OrderConfirmConsumer
 
             String operator = StringUtils.isNotEmpty(message.getOperator()) ? message.getOperator() : "mq";
             wmSalesOrderService.confirmOrder(message.getOrderId(), operator);
+            // GRAPH-02：Outbox 事件驱动图谱增量同步，入队失败不影响 MQ 主链路
+            graphIncrementalSyncService.publishOrderById(message.getOrderId());
 
             consumeLogMapper.updateStatus(messageId, "DONE", "订单确认与下游单据生成完成");
             outboxService.markStatus(messageId, "DONE", "订单 " + message.getOrderId() + " 异步确认完成");

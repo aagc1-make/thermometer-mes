@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 47 项、部分完成 2 项、待开发 14 项（截至 2026-12-13，Batch15 后）。
+**当前状态汇总**：已完成 48 项、部分完成 2 项、待开发 13 项（截至 2026-12-13，Batch16 后）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -117,7 +117,7 @@
 | COMP-07 | 组件 | 大文件异步导出任务 | P1 | 阶段2 | 10 万行转异步任务，前端轮询进度，MinIO 下载。 | 超时阻塞问题解决，可下载结果文件。 | COMP-02 | | 已完成 | `AsyncExportService` + `AsyncTaskRegistry`（状态写 Redis，跨三实例可查）；实测提交 10 万行任务返回 `EXPORT-…`，轮询进度 70%→100%→DONE 且 `fileReady=true`，下载 5273997 字节 xlsx；结果文件暂存 Redis 1 小时（未接 MinIO 服务，见已知限制）；见 Batch11 |
 | GRAPH-00 | Neo4j | 安装配置与约束索引 | P1 | 阶段2 | 容器化安装，建唯一约束与索引。 | 持久化，Cypher 走索引。 | BASE-01 | | 已完成 | `neo4j:5-community` + `neo4j-data` 卷持久化；`POST /mes/optimization/graph/schema` 实测应用 9 条：6 个唯一约束（SalesOrder/Workorder/Batch/Item/Oqc/Shipment）+ 工单状态、质检状态、批次物料 3 个索引；重启容器后节点数据保留；见 Batch13 |
 | GRAPH-01 | Neo4j | 业务图谱模型构建 | P1 | 阶段2 | 构建“工单-批次-物料-质检-发货”图谱。 | Cypher 查出批次流转。 | GRAPH-00 | | 已完成 | 模型：MesSalesOrder→MesWorkorder→MesItem、MesBatch→MesItem、MesSalesOrder→MesOqc→MesItem、MesSalesOrder→MesShipment；`GET /graph/batch/pc2026112200001` 返回批次→工单 `gd2026112200001`→订单 `dd2026112200001`、质检 `zj2026112200001`；见 Batch13 |
-| GRAPH-02 | Neo4j | 增量数据 ETL 同步 | P2 | 阶段3 | 基于 Outbox 将变更同步至 Neo4j。 | 工单新增，5 秒内生成节点。 | MQ-03 | | 待开发 | |
+| GRAPH-02 | Neo4j | 增量数据 ETL 同步 | P2 | 阶段3 | 基于 Outbox 将变更同步至 Neo4j。 | 工单新增，5 秒内生成节点。 | MQ-03 | | 已完成 | Flyway V6 `mes_graph_sync_event` 事件队列；订单确认消费成功即入队，另加每 3s `create_time` 水位补扫（不依赖 MQ）；`scheduledProcess` 每 1s 抢占消费并 MERGE 写入；`GET /graph/incremental/status`、`POST /graph/incremental/sync`、`POST /graph/incremental/event`。实测新建工单 **2.14s** 后 Neo4j 可查节点；重复事件 `created=false` 且仅 1 个节点；停 Neo4j 后工单创建仍 200、MQ 订单确认仍 `DONE`，事件 `FAILED` 待补；恢复后补跑 `resetFailed=1` 事件转 `DONE`，六类节点与 MySQL 一致；见 Batch16 |
 | GRAPH-03 | Neo4j | 可视化与故障回退 | P2 | 阶段3 | 力导向图；宕机降级查 MySQL。 | 降级返回结构与图查询同构，前端不报错。 | GRAPH-01 | | 已完成 | `GET /graph/overview` 返回 46 节点/33 关系；静态力导向页 `graph-dashboard.html` 已部署（支持拖拽、点击高亮、批次溯源）；`docker stop ktg-neo4j` 后批次链路与总览自动回退 MySQL，字段同构（46 节点/31 关系），`fallbackReason` 明确提示；见 Batch13 |
 | GRAPH-04 | Neo4j | 全量迁移初始化 | P1 | 阶段2 | 首次全量导入核心数据。 | 节点/关系数量与 MySQL 对账一致。 | GRAPH-01 | | 已完成 | `POST /graph/import` 耗时 2620ms：MySQL 与 Neo4j 计数完全一致（订单 2、工单 2、批次 19、物料 17、质检 4、发货 2），`reconciled=true`；关系 7 类共 33 条（GENERATES_WORKORDER 2、PRODUCES_ITEM 2、PRODUCES_BATCH 2、OF_ITEM 19、HAS_OQC 2、INSPECTS_ITEM 4、HAS_SHIPMENT 2）；见 Batch13 |
 | GRAPH-05 | Neo4j | 知识与业务图谱隔离 | P2 | 阶段2 | 利用 Label 隔离现有知识库和新建业务图谱。 | 业务数据不污染知识库检索。 | GRAPH-01 | | 已完成 | 业务节点统一 `Mes*` 标签，全量导入仅 `MATCH (n) WHERE n:Mes* DETACH DELETE n`，不触碰知识库 `KbEntity`；知识库检索仍按原有命名空间过滤，业务标签不参与；见 Batch13 |
@@ -155,7 +155,7 @@
 | 3 | 多个 Tomcat + Nginx 轮询/最少连接/IP 哈希 + 多用户测试 | LB-01、LB-02、LB-03 | LB-04、LB-05、LB-06 | 未开始 |
 | 4 | WebSocket + Vue + ECharts 实时大屏，尽量用地图 | UI-01、UI-02 | UI-03、UI-04、UI-05 | 部分完成 |
 | 5 | 必做 Log4j2/POI/Jackson，选做至少两个 | COMP-01、COMP-02、COMP-03 | COMP-04~07、DOC-04 | 部分完成 |
-| 6 | 安装 Neo4j、迁移关系数据、混合读写 | GRAPH-00、GRAPH-01、GRAPH-04 | GRAPH-02 | 部分完成 |
+| 6 | 安装 Neo4j、迁移关系数据、混合读写 | GRAPH-00、GRAPH-01、GRAPH-04 | GRAPH-02、GRAPH-03、GRAPH-05 | 已完成 |
 | 7 | 增强：RabbitMQ 异步 | MQ-01 | MQ-02、MQ-03、MQ-04 | 未开始 |
 | 8 | 增强：微服务 + 容器云化 | BASE-01 | LB-01、BASE-06 | 部分完成 |
 | 9 | 增强：日志分析 + 性能瓶颈分析 | COMP-01、OPS-01、OPS-02 | OPS-03、OPS-04、OPS-05、DOC-01~03 | 部分完成 |

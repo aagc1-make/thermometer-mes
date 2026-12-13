@@ -37,6 +37,7 @@ import com.ktg.mes.optimization.doc.PoiDocumentService;
 import com.ktg.mes.optimization.doc.PoiImportService;
 import com.ktg.mes.optimization.doc.SxssfExportService;
 import com.ktg.mes.optimization.graph.BusinessGraphService;
+import com.ktg.mes.optimization.graph.GraphIncrementalSyncService;
 import com.ktg.mes.optimization.lock.DistributedJobDemo;
 import com.ktg.mes.optimization.monitor.LogAggregationService;
 import com.ktg.mes.optimization.monitor.LogAnalysisService;
@@ -127,6 +128,9 @@ public class OptimizationController
 
     @Autowired
     private BusinessGraphService businessGraphService;
+
+    @Autowired
+    private GraphIncrementalSyncService graphIncrementalSyncService;
 
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
@@ -578,6 +582,38 @@ public class OptimizationController
     public AjaxResult graphBatch(@PathVariable("batchCode") String batchCode)
     {
         return AjaxResult.success(businessGraphService.batchFlow(batchCode));
+    }
+
+    /**
+     * 增量同步状态（GRAPH-02）：事件计数、水位、最近事件与 Neo4j 连通性
+     */
+    @ApiOperation("图谱增量同步状态：事件计数/水位/最近事件/Neo4j 连通性")
+    @GetMapping("/graph/incremental/status")
+    public AjaxResult graphIncrementalStatus()
+    {
+        return AjaxResult.success(graphIncrementalSyncService.status());
+    }
+
+    /**
+     * 增量同步补跑（GRAPH-02）：Neo4j 恢复后按时间窗口补发事件并立即消费
+     */
+    @ApiOperation("图谱增量补跑：重置失败事件 + 按时间窗口补扫 + 立即消费")
+    @PostMapping("/graph/incremental/sync")
+    public AjaxResult graphIncrementalSync(
+            @RequestParam(value = "lookbackSeconds", defaultValue = "1800") int lookbackSeconds)
+    {
+        return AjaxResult.success(graphIncrementalSyncService.syncNow(lookbackSeconds));
+    }
+
+    /**
+     * 手工投递增量事件（GRAPH-02 演示用）
+     */
+    @ApiOperation("手工投递图谱增量事件：ORDER_CONFIRMED / WORKORDER_CREATED")
+    @PostMapping("/graph/incremental/event")
+    public AjaxResult graphIncrementalEvent(@RequestParam(value = "type") String type,
+            @RequestParam(value = "code") String code)
+    {
+        return AjaxResult.success(graphIncrementalSyncService.publishEvent(type, code));
     }
 
     private List<WmSalesOrder> orders()
