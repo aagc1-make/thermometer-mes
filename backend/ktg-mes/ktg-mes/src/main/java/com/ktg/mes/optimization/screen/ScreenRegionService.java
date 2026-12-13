@@ -9,7 +9,9 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
+import com.ktg.common.annotation.DataSource;
 import com.ktg.common.cache.MesCacheManager;
+import com.ktg.common.enums.DataSourceType;
 import com.ktg.mes.wm.domain.WmSalesOrder;
 import com.ktg.mes.wm.service.IWmSalesOrderService;
 
@@ -48,6 +50,10 @@ public class ScreenRegionService
         this.mesCacheManager = mesCacheManager;
     }
 
+    /**
+     * 大屏区域聚合：缓存未命中时从从库读取（UI-05：大屏刷新不增加主库 QPS）。
+     */
+    @DataSource(DataSourceType.SLAVE)
     public List<Map<String, Object>> aggregate()
     {
         return mesCacheManager.get(CACHE_NAME, "all", CACHE_TTL_SECONDS, this::loadRegion);

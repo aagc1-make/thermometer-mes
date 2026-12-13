@@ -196,6 +196,19 @@ mes:
     provider-retry-ms: 30000
     # 一致性双删：事务提交后第二次删除的延迟（毫秒，CACHE-03）
     double-delete-delay-ms: 500
+    # 启动预热：大屏聚合 + 字典主数据（CACHE-06）
+    warmup-enabled: ${MES_CACHE_WARMUP:true}
+  # 优化功能：从库延迟监控与降级（DB-03）
+  db:
+    replica:
+      # 延迟超过该秒数即摘除从库
+      max-delay-seconds: ${MES_DB_REPLICA_MAX_DELAY:2}
+      # 恢复到该秒数以内才允许重新加入（滞回）
+      recovery-delay-seconds: ${MES_DB_REPLICA_RECOVERY_DELAY:1}
+      # 连续健康多少次才恢复
+      recovery-checks: ${MES_DB_REPLICA_RECOVERY_CHECKS:2}
+      # 检测间隔（毫秒）
+      check-interval-ms: ${MES_DB_REPLICA_CHECK_INTERVAL:5000}
   # 优化功能：异步任务线程池
   async:
     core-pool-size: 4

@@ -223,7 +223,7 @@ services:
         condition: service_healthy
     healthcheck: *backend-healthcheck
 
-  # 无状态副本 3：同上
+  # 无状态副本 3：同上；L2 切换为 Memcached，现场演示 CACHE-05 可插拔
   backend3:
     image: ktg-mes-backend:3.8.2
     pull_policy: never
@@ -233,6 +233,7 @@ services:
       <<: *backend-env
       MES_FLYWAY_ENABLED: "false"
       MES_RMI_ENABLED: "false"
+      MES_CACHE_PROVIDER: memcached
     ports:
       - "${BACKEND3_PORT:-8083}:8080"
     depends_on:

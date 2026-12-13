@@ -36,7 +36,21 @@ public class LoadBalancedDataSource extends AbstractRoutingDataSource
         {
             return null;
         }
-        int index = Math.abs(cursor.getAndIncrement() % slaveKeys.size());
-        return slaveKeys.get(index);
+        // DB-03：跳过延迟超阈值/复制中断的从库，健康节点间轮询
+        List<Object> healthyKeys = new ArrayList<>();
+        for (Object key : slaveKeys)
+        {
+            if (ReplicaHealth.isHealthy(String.valueOf(key)))
+            {
+                healthyKeys.add(key);
+            }
+        }
+        if (healthyKeys.isEmpty())
+        {
+            // 全部从库不健康：交由 DynamicDataSource 回退主库
+            return null;
+        }
+        int index = Math.abs(cursor.getAndIncrement() % healthyKeys.size());
+        return healthyKeys.get(index);
     }
 }

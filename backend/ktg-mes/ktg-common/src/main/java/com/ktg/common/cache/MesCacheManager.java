@@ -3,10 +3,12 @@ package com.ktg.common.cache;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -100,6 +102,11 @@ public class MesCacheManager
 
     /** 记录写入过 Memcached 的键，便于按缓存名批量失效 */
     private final ConcurrentMap<String, Set<String>> memcachedKeys = new ConcurrentHashMap<>();
+
+    /** 热点键访问计数（CACHE-06 看板），最多跟踪 2000 个键，防止内存膨胀 */
+    private final ConcurrentMap<String, LongAdder> keyAccess = new ConcurrentHashMap<>();
+
+    private static final int HOT_KEY_MAX = 2000;
 
     /** 双删补偿线程（CACHE-03），守护线程，不阻塞应用退出 */
     private ScheduledExecutorService doubleDeleteScheduler;
@@ -236,6 +243,7 @@ public class MesCacheManager
         CacheCounter counter = counter(cacheName);
         counter.lookups.increment();
         String fullKey = cacheName + ":" + key;
+        recordAccess(fullKey);
 
         Object value = getIfPresentInternal(cacheName, fullKey, counter, true);
         if (value != null)
@@ -305,8 +313,28 @@ public class MesCacheManager
         {
             return null;
         }
+        recordAccess(cacheName + ":" + key);
         Object value = getIfPresentInternal(cacheName, cacheName + ":" + key, counter(cacheName), true);
         return isNullMarker(value) ? null : value;
+    }
+
+    /** 记录一次键访问，供热点 Key 排行使用（CACHE-06） */
+    private void recordAccess(String fullKey)
+    {
+        LongAdder adder = keyAccess.get(fullKey);
+        if (adder == null)
+        {
+            if (keyAccess.size() >= HOT_KEY_MAX)
+            {
+                return;
+            }
+            keyAccess.putIfAbsent(fullKey, new LongAdder());
+            adder = keyAccess.get(fullKey);
+        }
+        if (adder != null)
+        {
+            adder.increment();
+        }
     }
 
     private Object getIfPresentInternal(String cacheName, String fullKey, CacheCounter counter, boolean infoLog)
@@ -644,12 +672,39 @@ public class MesCacheManager
                 "memcachedServers", properties.getMemcachedServers()));
 
         Map<String, Object> cacheStats = new LinkedHashMap<>();
+        long lookups = 0L;
+        long hits = 0L;
         for (Map.Entry<String, CacheCounter> entry : counters.entrySet())
         {
-            cacheStats.put(entry.getKey(), entry.getValue().toMap());
+            CacheCounter counter = entry.getValue();
+            cacheStats.put(entry.getKey(), counter.toMap());
+            lookups += counter.lookups.sum();
+            hits += counter.l1Hits.sum() + counter.redisHits.sum() + counter.memcachedHits.sum();
         }
         data.put("caches", cacheStats);
+        // CACHE-06：整体命中率、L1 键数量与热点 Key 排行
+        data.put("hitRate", lookups == 0L ? 0D : round((double) hits / lookups));
+        data.put("lookups", lookups);
+        data.put("hits", hits);
+        data.put("keyCount", l1 == null ? 0 : l1.estimatedSize());
+        data.put("hotKeys", hotKeys(10));
         return data;
+    }
+
+    /** 热点 Key 排行（CACHE-06） */
+    public List<Map<String, Object>> hotKeys(int topN)
+    {
+        List<Map<String, Object>> list = new ArrayList<>();
+        keyAccess.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue().sum(), a.getValue().sum()))
+                .limit(Math.max(1, topN))
+                .forEach(entry -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("key", entry.getKey());
+                    item.put("access", entry.getValue().sum());
+                    list.add(item);
+                });
+        return list;
     }
 
     // ==================== L1 ====================

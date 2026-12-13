@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 19 项、部分完成 2 项、待开发 42 项（截至 2026-12-13）。
+**当前状态汇总**：已完成 23 项、部分完成 2 项、待开发 38 项（截至 2026-12-13，Batch8 后）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -70,8 +70,8 @@
 | CACHE-02 | 缓存 | 缓存三大问题防护 | P1 | 阶段3 | 空值/布隆过滤器(穿透)；逻辑过期/SETNX(击穿)；随机 TTL(雪崩)。 | 高并发查无数据，DB 不挂；热点过期瞬间仅一请求回源。 | CACHE-01 | | 已完成 | `MesCacheManager`：① 穿透——空结果写 `###MES_CACHE_NULL###`（默认 59~60s），实测第二次查不存在字典类型返回 `NULL-HIT` 且不回源；② 击穿——同键 `loadLocks` 单飞 + 双检，并发只放行一个回源；③ 雪崩——TTL ±10% 随机抖动；见 Batch7 |
 | CACHE-03 | 缓存 | 一致性双删策略 | P0 | 阶段1 | 事务提交后删缓存，核心业务延迟 500ms 二次删除。 | 修改后 1 秒内可见新值；并发无脏读；日志有双删记录。 | | | 已完成 | `MesCacheManager` 新增 `evictAfterCommit`/`clearAfterCommit`：有事务时 `afterCommit` 执行、无事务立即执行；第 1 次删 L1+L2，守护线程延迟 500ms 第 2 次补偿删。设备台账（add/edit/remove/import）与字典（类型/数据增删改）写路径全部接入。实测设备改名后 5/5 轮即时可见（读 21~56ms）；40 次并发写 + 3 读线程 5161 采样，>1s 陈旧 0 条、最大陈旧 0ms；日志 `[cache] 双删 ... 第1次/第2次` 间隔 500ms；压测 P95 28.94ms 无回退；见 Batch5 |
 | CACHE-04 | 缓存 | 多级缓存失效广播 | P1 | 阶段3 | Redis Pub/Sub 广播，通知多实例清理 Caffeine。 | 实例 A 改数据，实例 B 的 L1 缓存在 100ms 内失效。 | CACHE-01 | | 已完成 | 新增 `MesCacheInvalidationSubscriber` + `MesCacheBroadcastConfig`，频道 `mes:cache:evict`，按 origin 忽略自身消息；设备台账修改实测 backend2 发布后 backend/backend3 分别在 15ms/21ms 收到并清理（第二次双删广播 2ms）；见 Batch7 |
-| CACHE-05 | 缓存 | Memcached 可插拔 | P1 | 阶段3 | 部署 Memcached，提供 `mes.cache.provider` 无缝切换（PPT 指定推荐缓存工具，若验收检查需保留）。 | 修改配置重启后切换底层，业务不受影响，现场可演示。 | CACHE-01 | | 待开发 | CACHE-00 先落基础接入，本条负责“可插拔抽象” |
-| CACHE-06 | 缓存 | 预热与命中率看板 | P1 | 阶段3 | 启动时预热；展示命中率、Key 数、内存、热点 Key。 | 看板命中率>=90%，低于 70% 标红；支持手工触发预热。 | OPS-01 | | 待开发 | |
+| CACHE-05 | 缓存 | Memcached 可插拔 | P1 | 阶段3 | 部署 Memcached，提供 `mes.cache.provider` 无缝切换（PPT 指定推荐缓存工具，若验收检查需保留）。 | 修改配置重启后切换底层，业务不受影响，现场可演示。 | CACHE-01 | | 已完成 | compose 中 `backend3` 单独设置 `MES_CACHE_PROVIDER=memcached`，与 backend/backend2 的 Redis 并存；`/cache/dashboard` 实测 18083 `provider=memcached`、18080 `provider=redis`，业务接口无差异；见 Batch8 |
+| CACHE-06 | 缓存 | 预热与命中率看板 | P1 | 阶段3 | 启动时预热；展示命中率、Key 数、内存、热点 Key。 | 看板命中率>=90%，低于 70% 标红；支持手工触发预热。 | OPS-01 | | 已完成 | 启动后后台线程预热大屏聚合（2 省）+87 类字典（日志 `启动预热完成`）；`GET /cache/dashboard` 返回命中率/键数/Redis 内存/热点 Key，`POST /cache/preheat` 手工预热 366ms；静态看板 `cache-dashboard.html` 命中率 <70% 标红；见 Batch8 |
 
 ### 3. 性能优化：数据库读写分离 (DB)
 
@@ -79,7 +79,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | DB-01 | 读写分离 | MySQL 主从半同步 | P0 | 阶段1 | 一主两从，GTID，ROW 格式 binlog，半同步复制。 | 双线程 Yes；GTID 一致；主库写后从库可查；**本机若无独立实例，须在 AC 中注明“同实例双库模拟 + compose 内真实主从配置”，并给出 `SHOW REPLICA STATUS` 证据或替代说明**。 | | | 已完成 | 容器内真实一主两从：双线程 Yes、GTID `…:1-1065` 三节点一致、半同步 `clients=2`、219 表/23 行数据一致；本机 `j2eedb` 未写入（回滚源） |
 | DB-02 | 读写分离 | 动态数据源自动路由 | P0 | 阶段1 | SELECT 走从库。事务内、FOR UPDATE、写后读强制走主库。 | 日志确认路由正确；锁查询不被误路由到从库；**须提供可回放的探针输出与路由日志截图**。 | DB-01 | | 已完成 | `/mes/optimization/db/routing`：4 次读在 `e81930aea9c0`/`990e51cde596` 两个从库交替；`transactionRead`、`forUpdate` 均落主库 `b6ac008eb9ee`。修复 `DataSourceAspect`：事务方法在 doBegin 取连接时 `isActualTransactionActive()` 仍为 false，原实现会把事务连接绑到从库（实测 1290 super-read-only），现改为事务方法一律压主库；见 Batch7 |
-| DB-03 | 读写分离 | 延迟监控与降级 | P1 | 阶段3 | 延迟>2 秒切回主库，恢复后按滞回阈值切回。 | 制造延迟切回无报错；延迟恢复不来回抖动。 | DB-02 | | 待开发 | |
+| DB-03 | 读写分离 | 延迟监控与降级 | P1 | 阶段3 | 延迟>2 秒切回主库，恢复后按滞回阈值切回。 | 制造延迟切回无报错；延迟恢复不来回抖动。 | DB-02 | | 已完成 | `ReplicaDelayMonitor` 每 5s `SHOW SLAVE STATUS`：停 slave1 SQL 线程后 `SLAVE1 healthy=false`，4 次读全部落 slave2 `990e51cde596`；再停 slave2 → `allDown=true`，读回退主库 `b6ac008eb9ee`；恢复后连续 2 次健康才重新加入，读请求恢复两从轮询；见 Batch8 |
 | DB-04 | 读写分离 | 主库故障演练 | P1 | 阶段3 | 模拟主库宕机，验证半同步降级异步、写失败提示、自动恢复。 | 输出演练报告；页面提示明确；恢复后主从复制正常。 | DB-01 | | 待开发 | 报告产出见 DOC-02 |
 | DB-05 | 读写分离 | 路由验证探针接口 | P1 | 阶段2 | 提供只读探针接口，返回当前连接实际使用的库名、端口、主机与关键表行数，用于现场证明读写分离生效。 | 连续 N 次读请求能在两个从库间轮询；主库读固定落 master；接口可被评委直接调用。 | DB-02 | | 已完成 | **新增（v1.2）**，`/mes/optimization/db/routing` 实测在两个容器从库（13307/13308）间交替，主库读固定落 13306 |
 
@@ -102,7 +102,7 @@
 | UI-02 | 大屏 | 秒级数据推送链路 | P0 | 阶段1 | 业务事件 -> Redis Pub/Sub -> WebSocket。 | 后台发货，大屏 <2s 自动跳动；**须录屏或提供时间戳日志作为证据**。 | LB-02 | | 已完成 | `ScreenEventPublisher` → Redis 频道 `mes:screen:event` → 三实例各自 `RedisMessageListenerContainer` 订阅 → `MesWebSocket.pushData` → 大屏 `loadAll()`（300ms 合并）。设备台账与销售出库（发货）写路径已接入。实测 8080 写入后 8080/8082 两个 WS 客户端均在 51/57ms 收到 `machinery/edit`，8083 无连接仅记录订阅日志；时间戳日志见 `perf/ui02-push-verify.txt`；前端 `npm run build:prod` 通过；见 Batch6 |
 | UI-03 | 大屏 | 断线重连与轮询降级 | P2 | 阶段3 | WS 断开自动重连；失败降级 HTTP 轮询。 | 断网恢复后自动更新。 | UI-02 | | 待开发 | |
 | UI-04 | 前端 | 浏览器端性能优化 | P1 | 阶段2 | 路由懒加载、代码分割、gzip/brotli。 | Lighthouse 首屏提升>=30%。 | | | 待开发 | |
-| UI-05 | 大屏 | 数据聚合接口 | P1 | 阶段2 | 大屏查询走 Redis 缓存 + 从库聚合。 | 大屏刷新时主库 QPS 不升高。 | DB-02 | | 待开发 | |
+| UI-05 | 大屏 | 数据聚合接口 | P1 | 阶段2 | 大屏查询走 Redis 缓存 + 从库聚合。 | 大屏刷新时主库 QPS 不升高。 | DB-02 | | 已完成 | `GET /screen/summary` 聚合订单/金额/设备数/区域，15s 缓存 + `@DataSource(SLAVE)` 从库读取；实测首次 `MISS 回源DB 77ms`，第二次 `HIT L1`；见 Batch8 |
 
 ### 6. 组件复用与工程增强 (COMP / GRAPH / MQ)
 

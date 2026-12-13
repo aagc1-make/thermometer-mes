@@ -22,14 +22,17 @@ import org.springframework.web.bind.annotation.RestController;
 import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.common.degrade.DegradeSwitch;
+import com.ktg.mes.optimization.cache.CacheDashboardService;
 import com.ktg.mes.optimization.degrade.DegradeCoordinator;
 import com.ktg.mes.optimization.async.AsyncTaskRegistry;
 import com.ktg.mes.optimization.async.OrderAsyncTaskService;
 import com.ktg.mes.optimization.db.DbRoutingProbeService;
+import com.ktg.mes.optimization.db.ReplicaDelayMonitor;
 import com.ktg.mes.optimization.diag.EnvSelfCheckService;
 import com.ktg.mes.optimization.doc.JFreeChartService;
 import com.ktg.mes.optimization.doc.PoiDocumentService;
 import com.ktg.mes.optimization.screen.ScreenRegionService;
+import com.ktg.mes.optimization.screen.ScreenSummaryService;
 import com.ktg.mes.wm.domain.WmSalesOrder;
 import com.ktg.mes.wm.service.IWmSalesOrderService;
 
@@ -70,6 +73,15 @@ public class OptimizationController
 
     @Autowired
     private DegradeCoordinator degradeCoordinator;
+
+    @Autowired
+    private ReplicaDelayMonitor replicaDelayMonitor;
+
+    @Autowired
+    private CacheDashboardService cacheDashboardService;
+
+    @Autowired
+    private ScreenSummaryService screenSummaryService;
 
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
@@ -132,6 +144,51 @@ public class OptimizationController
             @RequestParam(required = false) Boolean mq)
     {
         return AjaxResult.success(degradeCoordinator.update(cache, slaveRead, graph, mq));
+    }
+
+    /**
+     * 缓存命中率看板（CACHE-06）：整体命中率、键数、Redis 内存、热点 Key，命中率低于 70% 前端标红
+     */
+    @GetMapping("/cache/dashboard")
+    public AjaxResult cacheDashboard()
+    {
+        return AjaxResult.success(cacheDashboardService.dashboard());
+    }
+
+    /**
+     * 手工触发缓存预热（CACHE-06）
+     */
+    @PostMapping("/cache/preheat")
+    public AjaxResult cachePreheat()
+    {
+        return AjaxResult.success(cacheDashboardService.preheat());
+    }
+
+    /**
+     * 从库延迟监控与降级状态（DB-03）
+     */
+    @GetMapping("/db/replica")
+    public AjaxResult replicaStatus()
+    {
+        return AjaxResult.success(replicaDelayMonitor.snapshot());
+    }
+
+    /**
+     * 立即执行一次从库延迟检测（DB-03 现场演示用）
+     */
+    @PostMapping("/db/replica/check")
+    public AjaxResult replicaCheck()
+    {
+        return AjaxResult.success(replicaDelayMonitor.check());
+    }
+
+    /**
+     * 大屏聚合接口（UI-05）：缓存 + 从库读取，刷新不增加主库 QPS
+     */
+    @GetMapping("/screen/summary")
+    public AjaxResult screenSummary()
+    {
+        return AjaxResult.success(screenSummaryService.summary());
     }
 
     @GetMapping("/screen/region")

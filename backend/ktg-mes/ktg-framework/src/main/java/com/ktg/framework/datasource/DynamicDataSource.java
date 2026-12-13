@@ -36,6 +36,11 @@ public class DynamicDataSource extends AbstractRoutingDataSource
         {
             return DataSourceType.MASTER.name();
         }
+        // DB-03：全部从库延迟超阈值或复制中断时，读写分离整体降级为主库
+        if (DataSourceType.SLAVE.name().equals(lookupKey) && ReplicaHealth.allDown())
+        {
+            return DataSourceType.MASTER.name();
+        }
         return lookupKey;
     }
 }
