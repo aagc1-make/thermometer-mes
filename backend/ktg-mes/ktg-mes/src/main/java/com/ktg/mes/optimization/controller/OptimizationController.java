@@ -25,6 +25,7 @@ import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.common.degrade.DegradeSwitch;
 import com.ktg.mes.optimization.alert.AlertNotifyService;
 import com.ktg.mes.optimization.cache.CacheDashboardService;
+import com.ktg.mes.optimization.component.ComponentReuseService;
 import com.ktg.mes.optimization.degrade.DegradeCoordinator;
 import com.ktg.mes.optimization.async.AsyncTaskRegistry;
 import com.ktg.mes.optimization.async.OrderAsyncTaskService;
@@ -135,6 +136,9 @@ public class OptimizationController
 
     @Autowired
     private AlertNotifyService alertNotifyService;
+
+    @Autowired
+    private ComponentReuseService componentReuseService;
 
     @GetMapping("/health")
     @PreAuthorize("permitAll()")
@@ -513,6 +517,46 @@ public class OptimizationController
     public AjaxResult alertCheck()
     {
         return AjaxResult.success(alertNotifyService.checkNow());
+    }
+
+    /**
+     * 组件复用清单（COMP-04）：逐项调用 Guava/Lang3/IO/Collections4/Codec 并回显输入输出与耗时
+     */
+    @ApiOperation("组件复用清单：Guava/Lang3/IO/Collections4/Codec 逐项调用证据")
+    @GetMapping("/component/demo")
+    public AjaxResult componentDemo()
+    {
+        return AjaxResult.success(componentReuseService.demo());
+    }
+
+    /**
+     * 令牌桶限流（COMP-04）：重接口每次调用取 1 个许可，超限即拒绝
+     */
+    @ApiOperation("组件复用-令牌桶限流：尝试获取 1 个导出许可")
+    @GetMapping("/component/rate-limit")
+    public AjaxResult componentRateLimit()
+    {
+        return AjaxResult.success(componentReuseService.rateLimit());
+    }
+
+    /**
+     * 布隆过滤器预判（COMP-04）：不存在的订单号在回源数据库前被拦截
+     */
+    @ApiOperation("组件复用-布隆过滤器：订单号存在性预判（不存在的直接拦截）")
+    @GetMapping("/component/bloom")
+    public AjaxResult componentBloom(@RequestParam(value = "orderId", defaultValue = "1") String orderId)
+    {
+        return AjaxResult.success(componentReuseService.lookupOrder(orderId));
+    }
+
+    /**
+     * 布隆过滤器状态（COMP-04）：容量/误判率/已写入元素数/拦截统计
+     */
+    @ApiOperation("组件复用-布隆过滤器状态：容量/误判率/元素数/拦截统计")
+    @GetMapping("/component/bloom/status")
+    public AjaxResult componentBloomStatus()
+    {
+        return AjaxResult.success(componentReuseService.bloomStatus());
     }
 
     /**

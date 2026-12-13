@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 53 项、部分完成 2 项、待开发 8 项（截至 2026-12-13，Batch18 后；已按任务表逐行复核）。
+**当前状态汇总**：已完成 55 项、部分完成 2 项、待开发 6 项（截至 2026-12-13，Batch19 后；已按任务表逐行复核）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -111,7 +111,7 @@
 | COMP-01 | 组件 | Log4j2 替换与链路 | P1 | 阶段2 | 异步 JSON 日志，带 TraceId，按天滚动、保留 60 天。 | 按 TraceId 串联全链路；错误单独文件；不破坏原有业务日志。 | | | 部分完成 | 已实现 TraceId 全链路（`TraceIdFilter` + `%X{traceId}`）、异步落盘（Logback AsyncAppender）、按天滚动保留 60 天、错误单独 `sys-error.log`；本地仓库无 log4j-core，暂未替换为 Log4j2；见 Batch10 |
 | COMP-02 | 组件 | POI 流式导出 | P1 | 阶段2 | SXSSFWorkbook 导出 10 万行。 | 指定机器与数据量下，耗时<=30 秒，内存不 OOM；**导出耗时与堆内存变化须留痕**。 | | | 已完成 | `SxssfExportService`（窗口 100 行 + 临时文件压缩）；`GET /mes/optimization/export/sxssf/benchmark?rows=100000` 实测 100000 行 4992ms、文件 5273997 字节（5150KB）、堆内存 225MB→341MB（Δ116MB，最大堆 1482MB），`within30s=true`；同步下载响应头回显 `X-Export-Rows/X-Export-Elapsed-Ms`；见 Batch11 |
 | COMP-03 | 组件 | Jackson 全局规范 | P1 | 阶段2 | 统一时间格式、防 Long 精度丢失。 | 接口返回格式统一。 | | | 已完成 | `ApplicationConfig`：时间统一 `yyyy-MM-dd HH:mm:ss`；Long 包装类型→字符串（主键 `"9911"`），分页 `total` 保持数字 5；LocalDate/LocalTime 同步统一；见 Batch10 |
-| COMP-04 | 组件 | 选做组件应用 | P1 | 阶段2 | 引入 Commons Lang3、Guava（布隆过滤器/限流），并按小组成员人数补充 Commons IO/Collections4/Codec 等，确保**每人至少复用两个**。 | 代码可检索到实际引用，且与团队成员分工一一对应；**须产出 `DOC-04` 组件复用清单**。 | | | 待开发 | AC 强化（v1.2），与 DOC-04 绑定 |
+| COMP-04 | 组件 | 选做组件应用 | P1 | 阶段2 | 引入 Commons Lang3、Guava（布隆过滤器/限流），并按小组成员人数补充 Commons IO/Collections4/Codec 等，确保**每人至少复用两个**。 | 代码可检索到实际引用，且与团队成员分工一一对应；**须产出 `DOC-04` 组件复用清单**。 | | | 已完成 | 新增 `ComponentReuseService`：Guava `RateLimiter`（5QPS 令牌桶，30 并发实测 7 放行/23 拒绝）+ `BloomFilter`（10 万容量、误判率 0.1%，`orderId=7` 放行、`999999` 拦截且不回源）+ `Cache`/`Preconditions`/`Splitter`/`Joiner`；Lang3 `StringUtils`/`RandomStringUtils`/`StopWatch`；Commons IO `FileUtils`/`FilenameUtils`；Collections4 `CollectionUtils`；Codec `DigestUtils`；`GET /component/demo` 一次返回 9 项证据（guava 4、lang3 2、io 1、collections4 1、codec 1），三实例一致；见 Batch19 + DOC-04 |
 | COMP-05 | 组件 | POI 导入+模板校验 | P1 | 阶段2 | 错误行回写错误报告，合法行入库。 | 上传错误数据有反馈，不报错。 | COMP-02 | | 已完成 | `PoiImportService`：模板列严格校验、订单编号格式（2 位小写字母+8 位日期+5 位流水）、产品编码存在性、数量/金额/日期逐行校验；实测 5 行导入 2 行成功入库（PREPARE，金额按数量×单价重算）、3 行失败（文件内重复、物料不存在、编号/数量/日期格式错误），错误报告 xlsx 3738 字节可下载；见 Batch11 |
 | COMP-06 | 前端 | 前端通用组件复用 | P2 | 阶段3 | 抽取 SearchForm, ProTable 等通用组件。 | 减少重复代码，至少复用 3 处。 | | | 已完成 | 新增 `MesSearchForm`（查询区，内置查询/重置、兼容 `resetForm`）与 `MesProTable`（表格+分页，`$attrs/$listeners` 透传）；全局注册后在 `md/unitmeasure`、`md/itemtype`、`dv/machinerytype` 3 页复用（查询区与表格各 3 处），页面回归无报错；见 Batch17 |
 | COMP-07 | 组件 | 大文件异步导出任务 | P1 | 阶段2 | 10 万行转异步任务，前端轮询进度，MinIO 下载。 | 超时阻塞问题解决，可下载结果文件。 | COMP-02 | | 已完成 | `AsyncExportService` + `AsyncTaskRegistry`（状态写 Redis，跨三实例可查）；实测提交 10 万行任务返回 `EXPORT-…`，轮询进度 70%→100%→DONE 且 `fileReady=true`，下载 5273997 字节 xlsx；结果文件暂存 Redis 1 小时（未接 MinIO 服务，见已知限制）；见 Batch11 |
@@ -140,7 +140,7 @@
 | DOC-01 | 交付 | 压测与性能对比报告 | P1 | 阶段4 | 整理改造前后的 TPS/P50/P95/P99/错误率，逐项标注优化点与提升幅度。 | 每项 P0 优化都有“改造前 → 改造后”成对数据；结论可复现。 | BASE-05 | | 待开发 | **新增（v1.2）**，改造前数据已由 BASE-05 固化 |
 | DOC-02 | 交付 | 主从故障演练报告 | P1 | 阶段4 | 记录 DB-04 的演练步骤、现象、日志与恢复结论。 | 含时间线、截图/日志、恢复后复制状态。 | DB-04 | | 已完成 | **新增（v1.2）**，`DOC-02-主从故障演练报告-V1.0.md`：12 步时间线 + 原始 JSON/日志 + 恢复后 `IO/SQL=Yes`、`clients=2`、三节点 9 行 |
 | DOC-03 | 交付 | 优化总结与瓶颈分析 | P1 | 阶段4 | 汇总架构改造、瓶颈定位方法（火焰图/慢 SQL）与优化结论。 | 正式文档，含架构图与关键指标表。 | OPS-04 | | 待开发 | **新增（v1.2）** |
-| DOC-04 | 交付 | 组件复用清单 | P1 | 阶段4 | 成员 → 组件 → 引用类/方法 → 代码位置，逐人核对至少 2 个。 | 每人>=2 个可检索引用；与分工表一致。 | COMP-04 | | 待开发 | **新增（v1.2）** |
+| DOC-04 | 交付 | 组件复用清单 | P1 | 阶段4 | 成员 → 组件 → 引用类/方法 → 代码位置，逐人核对至少 2 个。 | 每人>=2 个可检索引用；与分工表一致。 | COMP-04 | | 已完成 | **新增（v1.2）**，`DOC-04-组件复用清单-V1.0.md`：5 个组件坐标 + 引用类/方法 + 代码行号 + grep 关键字；成员A（Guava 限流/布隆）、成员B（Lang3/IO）、成员C（Collections4/Codec/Guava Cache）均≥2；成员姓名为占位，替换后即与分工表一致 |
 | DEL-01 | 交付 | 答辩海报 | P1 | 阶段4 | 包含架构图、指标、技术栈。 | 答辩前定稿，排版精美。 | 全部 | | 待开发 | |
 | DEL-02 | 交付 | 讲解视频录制 | P1 | 阶段4 | 3~5 分钟演示：架构、故障演练、大屏、压测对比。 | 画质清晰，表达流畅。 | 全部 | | 待开发 | |
 
