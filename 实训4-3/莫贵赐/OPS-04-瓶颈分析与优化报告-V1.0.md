@@ -125,7 +125,7 @@
 | Element UI 体积 | 整包引入约 675KB（gzip 166KB） | 引入 `babel-plugin-component` 按需注册 |
 | 静态资源压缩 | 仅 gzip | 换带 brotli 模块的 Nginx 下发 `.br` |
 | 对象存储 | 上传仍落本地 `upload`（LB-01 部分完成） | 部署 MinIO 并切换上传/下载链路 |
-| 日志组件 | 仍为 Logback（离线仓库无 Log4j2） | 联网后替换 Log4j2 并启用 JSON 格式 |
+| 日志组件 | 已替换为 Log4j2（2.17.2），启用 JSON 与 traceId（Batch24 闭环） | 后续可接 Loki/ELK 采集 `sys-json.log` |
 | 回归测试 | QA-01/02 未执行 | 按 WBS 用例集完成核心链路与既有业务回归 |
 
 ## 8. 数据索引

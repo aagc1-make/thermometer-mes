@@ -1,0 +1,12 @@
+{
+  "timestamp": {
+    "$resolver": "timestamp",
+    "pattern": { "format": "yyyy-MM-dd HH:mm:ss.SSS", "timeZone": "Asia/Shanghai" }
+  },
+  "level": { "$resolver": "level", "field": "name" },
+  "thread": { "$resolver": "thread", "field": "name" },
+  "logger": { "$resolver": "logger", "field": "name" },
+  "traceId": { "$resolver": "mdc", "key": "traceId" },
+  "message": { "$resolver": "message", "stringified": true },
+  "exception": { "$resolver": "exception", "field": "stackTrace", "stringified": true }
+}

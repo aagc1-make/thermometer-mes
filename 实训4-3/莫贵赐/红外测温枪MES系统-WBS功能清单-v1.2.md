@@ -18,7 +18,7 @@
 
 > 统计口径说明：上表“v1.1”列按 v1.1 文件**实际行数**重算。v1.1 正文写的阶段分布（10/17/26/3）与其表格行数不一致，v1.2 已修正为真实值（11/22/20/3 → 12/24/20/7），功能条目一条未删。
 
-**当前状态汇总**：已完成 61 项、部分完成 2 项、待开发 0 项（截至 2026-12-13，Batch23 后；已按任务表逐行复核）。
+**当前状态汇总**：已完成 62 项、部分完成 1 项、待开发 0 项（截至 2026-12-13，Batch24 后；已按任务表逐行复核）。
 
 ## v1.1 → v1.2 变更记录
 
@@ -108,7 +108,7 @@
 
 | 编号 | 模块 | 功能名称 | 优先级 | 阶段 | 功能描述 | 验收标准 (AC) | 依赖 | 负责人 | 状态 | 证据/备注 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| COMP-01 | 组件 | Log4j2 替换与链路 | P1 | 阶段2 | 异步 JSON 日志，带 TraceId，按天滚动、保留 60 天。 | 按 TraceId 串联全链路；错误单独文件；不破坏原有业务日志。 | | | 部分完成 | 已实现 TraceId 全链路（`TraceIdFilter` + `%X{traceId}`）、异步落盘（Logback AsyncAppender）、按天滚动保留 60 天、错误单独 `sys-error.log`；本地仓库无 log4j-core，暂未替换为 Log4j2；见 Batch10 |
+| COMP-01 | 组件 | Log4j2 替换与链路 | P1 | 阶段2 | 异步 JSON 日志，带 TraceId，按天滚动、保留 60 天。 | 按 TraceId 串联全链路；错误单独文件；不破坏原有业务日志。 | | | 已完成 | 父 POM 一处排除 `spring-boot-starter-logging`、引入 `spring-boot-starter-log4j2`，依赖树已无 logback；`log4j2-spring.xml`：console/sys-info/sys-error/sys-json/sys-user 五出口 + Async（2048/1024）+ `TimeBasedTriggeringPolicy` + `Delete age=60d`；JSON 用 `JsonTemplateLayout`，`traceId` 为顶层字段；脱敏重写为 `MaskingRewritePolicy`（作用于事件入口，文本与 JSON 双通道均为 `password=***`）；实测同一 `X-Trace-Id=batch24trace0005` 在 sys-info/sys-error/sys-json 三处命中，三实例均生效，231 项单测全绿；见 Batch24 |
 | COMP-02 | 组件 | POI 流式导出 | P1 | 阶段2 | SXSSFWorkbook 导出 10 万行。 | 指定机器与数据量下，耗时<=30 秒，内存不 OOM；**导出耗时与堆内存变化须留痕**。 | | | 已完成 | `SxssfExportService`（窗口 100 行 + 临时文件压缩）；`GET /mes/optimization/export/sxssf/benchmark?rows=100000` 实测 100000 行 4992ms、文件 5273997 字节（5150KB）、堆内存 225MB→341MB（Δ116MB，最大堆 1482MB），`within30s=true`；同步下载响应头回显 `X-Export-Rows/X-Export-Elapsed-Ms`；见 Batch11 |
 | COMP-03 | 组件 | Jackson 全局规范 | P1 | 阶段2 | 统一时间格式、防 Long 精度丢失。 | 接口返回格式统一。 | | | 已完成 | `ApplicationConfig`：时间统一 `yyyy-MM-dd HH:mm:ss`；Long 包装类型→字符串（主键 `"9911"`），分页 `total` 保持数字 5；LocalDate/LocalTime 同步统一；见 Batch10 |
 | COMP-04 | 组件 | 选做组件应用 | P1 | 阶段2 | 引入 Commons Lang3、Guava（布隆过滤器/限流），并按小组成员人数补充 Commons IO/Collections4/Codec 等，确保**每人至少复用两个**。 | 代码可检索到实际引用，且与团队成员分工一一对应；**须产出 `DOC-04` 组件复用清单**。 | | | 已完成 | 新增 `ComponentReuseService`：Guava `RateLimiter`（5QPS 令牌桶，30 并发实测 7 放行/23 拒绝）+ `BloomFilter`（10 万容量、误判率 0.1%，`orderId=7` 放行、`999999` 拦截且不回源）+ `Cache`/`Preconditions`/`Splitter`/`Joiner`；Lang3 `StringUtils`/`RandomStringUtils`/`StopWatch`；Commons IO `FileUtils`/`FilenameUtils`；Collections4 `CollectionUtils`；Codec `DigestUtils`；`GET /component/demo` 一次返回 9 项证据（guava 4、lang3 2、io 1、collections4 1、codec 1），三实例一致；见 Batch19 + DOC-04 |
@@ -154,7 +154,7 @@
 | 2 | 一主一从、主从实时同步、写主读从 | DB-01、DB-02 | DB-03、DB-04、DB-05 | 已完成 |
 | 3 | 多个 Tomcat + Nginx 轮询/最少连接/IP 哈希 + 多用户测试 | LB-01、LB-02、LB-03 | LB-04、LB-05、LB-06 | 已完成 |
 | 4 | WebSocket + Vue + ECharts 实时大屏，尽量用地图 | UI-01、UI-02 | UI-03、UI-04、UI-05 | 已完成 |
-| 5 | 必做 Log4j2/POI/Jackson，选做至少两个 | COMP-01、COMP-02、COMP-03 | COMP-04~07、DOC-04 | 部分完成 |
+| 5 | 必做 Log4j2/POI/Jackson，选做至少两个 | COMP-01、COMP-02、COMP-03 | COMP-04~07、DOC-04 | 已完成 |
 | 6 | 安装 Neo4j、迁移关系数据、混合读写 | GRAPH-00、GRAPH-01、GRAPH-04 | GRAPH-02、GRAPH-03、GRAPH-05 | 已完成 |
 | 7 | 增强：RabbitMQ 异步 | MQ-01 | MQ-02、MQ-03、MQ-04 | 已完成 |
 | 8 | 增强：微服务 + 容器云化 | BASE-01 | LB-01、BASE-06 | 已完成 |

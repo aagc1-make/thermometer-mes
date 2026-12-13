@@ -142,7 +142,7 @@ flowchart TB
 | 项 | 现状 | 建议 |
 | :--- | :--- | :--- |
 | 火焰图 | JRE 精简镜像无 attach/JFR 能力，未产出标准火焰图 | 构建含 JDK 的 profiler sidecar，或加 `-XX:StartFlightRecording` 在压测窗口采 JFR |
-| 日志组件 | 离线仓库无 Log4j2，仍为 Logback | 联网后替换 Log4j2 并启用 JSON 格式（COMP-01 因此记为部分完成） |
+| 日志组件 | 已完成 Log4j2 替换，JSON（`sys-json.log`）与 traceId 已启用（Batch24） | 接入 Loki/ELK 统一采集，补日志告警规则 |
 | Element UI 体积 | 整包引入约 675 KB（gzip 166 KB） | 引入 `babel-plugin-component` 按需注册 |
 | 静态资源压缩 | 仅 gzip | 换带 brotli 模块的 Nginx 下发 `.br` |
 | 压测工具 | PowerShell 自研压测 + k6 脚本 | 引入 JMeter/Gatling 做阶梯加压与更精确的 P99 采样 |

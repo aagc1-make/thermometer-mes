@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  COMP-01：Log4j2 日志配置（Spring Boot 由 log4j2-spring.xml 自动加载，支持 Spring 属性占位）
+
+  · 异步：RollingFile 前置 AsyncAppender，业务线程不等待磁盘 IO
+  · JSON：sys-json.log 每行一条 JSON，便于采集与检索
+  · 链路：%X{traceId} 由 TraceIdFilter 写入 ThreadContext，跨三实例按 X-Trace-Id 串联
+  · 脱敏：MaskingRewritePolicy 在进入所有 Appender 之前改写正文（password/token/Bearer → ***）
+  · 保留：按天滚动，Delete 策略删除 60 天前的历史文件
+-->
+<Configuration status="WARN" name="ktg" packages="com.ktg.framework.log">
+
+    <Properties>
+        <Property name="log.path">logs</Property>
+        <Property name="log.pattern">%d{HH:mm:ss.SSS} [%t] [%X{traceId}] %-5p %-40.40c - [%M,%L] - %msg%n</Property>
+    </Properties>
+
+    <Appenders>
+
+        <!-- 控制台输出 -->
+        <Console name="console" target="SYSTEM_OUT">
+            <PatternLayout pattern="${log.pattern}"/>
+        </Console>
+
+        <!-- 系统日志：INFO 及以上 -->
+        <RollingFile name="file_info" fileName="${log.path}/sys-info.log"
+                     filePattern="${log.path}/sys-info.%d{yyyy-MM-dd}.log">
+            <PatternLayout pattern="${log.pattern}"/>
+            <Filters>
+                <ThresholdFilter level="INFO" onMatch="ACCEPT" onMismatch="DENY"/>
+            </Filters>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+            </Policies>
+            <DefaultRolloverStrategy>
+                <Delete basePath="${log.path}" maxDepth="1">
+                    <IfFileName glob="sys-info.*.log"/>
+                    <IfLastModified age="60d"/>
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+
+        <!-- 错误日志：仅 ERROR / FATAL 单独成文件 -->
+        <RollingFile name="file_error" fileName="${log.path}/sys-error.log"
+                     filePattern="${log.path}/sys-error.%d{yyyy-MM-dd}.log">
+            <PatternLayout pattern="${log.pattern}"/>
+            <Filters>
+                <ThresholdFilter level="ERROR" onMatch="ACCEPT" onMismatch="DENY"/>
+            </Filters>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+            </Policies>
+            <DefaultRolloverStrategy>
+                <Delete basePath="${log.path}" maxDepth="1">
+                    <IfFileName glob="sys-error.*.log"/>
+                    <IfLastModified age="60d"/>
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+
+        <!-- JSON 日志：一行一条，traceId 为顶层字段，供日志平台采集 -->
+        <RollingFile name="file_json" fileName="${log.path}/sys-json.log"
+                     filePattern="${log.path}/sys-json.%d{yyyy-MM-dd}.log">
+            <JsonTemplateLayout eventTemplateUri="classpath:log4j2-json-template.json"/>
+            <Filters>
+                <ThresholdFilter level="INFO" onMatch="ACCEPT" onMismatch="DENY"/>
+            </Filters>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+            </Policies>
+            <DefaultRolloverStrategy>
+                <Delete basePath="${log.path}" maxDepth="1">
+                    <IfFileName glob="sys-json.*.log"/>
+                    <IfLastModified age="60d"/>
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+
+        <!-- 用户操作日志 -->
+        <RollingFile name="sys-user" fileName="${log.path}/sys-user.log"
+                     filePattern="${log.path}/sys-user.%d{yyyy-MM-dd}.log">
+            <PatternLayout pattern="${log.pattern}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+            </Policies>
+            <DefaultRolloverStrategy>
+                <Delete basePath="${log.path}" maxDepth="1">
+                    <IfFileName glob="sys-user.*.log"/>
+                    <IfLastModified age="60d"/>
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+
+        <!-- 异步封装：队列满时阻塞而非丢弃，保证日志不丢 -->
+        <Async name="async_info" bufferSize="2048" blocking="true" includeLocation="true">
+            <AppenderRef ref="file_info"/>
+        </Async>
+        <Async name="async_error" bufferSize="1024" blocking="true" includeLocation="true">
+            <AppenderRef ref="file_error"/>
+        </Async>
+        <Async name="async_json" bufferSize="2048" blocking="true" includeLocation="true">
+            <AppenderRef ref="file_json"/>
+        </Async>
+
+        <!-- 脱敏改写：所有出口统一经过 MaskingRewritePolicy（Rewrite 插件，类名 RewriteAppender） -->
+        <Rewrite name="masked_root">
+            <MaskingRewritePolicy/>
+            <AppenderRef ref="console"/>
+            <AppenderRef ref="async_info"/>
+            <AppenderRef ref="async_error"/>
+            <AppenderRef ref="async_json"/>
+        </Rewrite>
+
+        <Rewrite name="masked_user">
+            <MaskingRewritePolicy/>
+            <AppenderRef ref="sys-user"/>
+        </Rewrite>
+
+    </Appenders>
+
+    <Loggers>
+        <Logger name="com.ktg" level="info"/>
+        <Logger name="org.springframework" level="warn"/>
+        <!-- 系统用户操作日志走独立文件，并保持向 root 透传（与原 logback 行为一致） -->
+        <Logger name="sys-user" level="info">
+            <AppenderRef ref="masked_user"/>
+        </Logger>
+        <Root level="info">
+            <AppenderRef ref="masked_root"/>
+        </Root>
+    </Loggers>
+
+</Configuration>
