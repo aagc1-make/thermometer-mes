@@ -62,7 +62,8 @@ services:
       - --gtid-mode=ON
       - --enforce-gtid-consistency=ON
       - --read-only=ON
-      - --super-read-only=ON
+      # 不要在启动参数里加 --super-read-only：首次初始化会连临时实例一起带上，
+      # 导致 root 密码与复制配置都写不进去（ERROR 1290）。改由 slave-init.sh 用 SET PERSIST 打开。
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_general_ci
       - --default-authentication-plugin=mysql_native_password
@@ -91,7 +92,7 @@ services:
       - --gtid-mode=ON
       - --enforce-gtid-consistency=ON
       - --read-only=ON
-      - --super-read-only=ON
+      # 同 slave1：--super-read-only 会破坏首次初始化，交由 slave-init.sh 在复制建立后 SET PERSIST 打开
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_general_ci
       - --default-authentication-plugin=mysql_native_password
