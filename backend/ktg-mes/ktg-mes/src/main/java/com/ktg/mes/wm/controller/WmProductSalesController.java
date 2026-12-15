@@ -86,7 +86,8 @@ public class WmProductSalesController extends BaseController
             data.put("salesCode", sales.getSalesCode());
             data.put("status", sales.getStatus());
         }
-        screenEventPublisher.publish("sales", action, data);
+        // 出库执行只影响库存，销售地图统计的是客户订单。
+        screenEventPublisher.publish("shipment", action, data);
     }
 
     /**

@@ -4,7 +4,6 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -245,14 +244,13 @@ public class MesCacheManager
         String fullKey = cacheName + ":" + key;
         recordAccess(fullKey);
 
-        Object value = getIfPresentInternal(cacheName, fullKey, counter, true);
+        Object value = getIfPresentInternal(cacheName, fullKey, counter, true, ttlSeconds);
         if (value != null)
         {
             return unwindNull(cacheName, key, value);
         }
 
         long begin = System.nanoTime();
-        counter.dbLoads.increment();
         if (!properties.isSingleFlightEnabled())
         {
             return loadAndFill(cacheName, key, ttlSeconds, l2, loader, begin);
@@ -263,7 +261,7 @@ public class MesCacheManager
             synchronized (lock)
             {
                 // 双检：等锁期间可能已被其他线程回填（CACHE-02 击穿保护）
-                Object cached = getIfPresentInternal(cacheName, fullKey, counter, false);
+                Object cached = getIfPresentInternal(cacheName, fullKey, counter, false, ttlSeconds);
                 if (cached != null)
                 {
                     log.info("[cache] 击穿保护 cache={} key={} 复用并发回填结果", cacheName, key);
@@ -280,6 +278,7 @@ public class MesCacheManager
 
     private <T> T loadAndFill(String cacheName, String key, long ttlSeconds, L2 l2, Supplier<T> loader, long begin)
     {
+        counter(cacheName).dbLoads.increment();
         T loaded = loader.get();
         log.info("[cache] MISS cache={} key={} -> 回源DB cost={}ms", cacheName, key, costMillis(begin));
         if (loaded == null)
@@ -314,7 +313,9 @@ public class MesCacheManager
             return null;
         }
         recordAccess(cacheName + ":" + key);
-        Object value = getIfPresentInternal(cacheName, cacheName + ":" + key, counter(cacheName), true);
+        CacheCounter counter = counter(cacheName);
+        counter.lookups.increment();
+        Object value = getIfPresentInternal(cacheName, cacheName + ":" + key, counter, true, 60);
         return isNullMarker(value) ? null : value;
     }
 
@@ -337,7 +338,7 @@ public class MesCacheManager
         }
     }
 
-    private Object getIfPresentInternal(String cacheName, String fullKey, CacheCounter counter, boolean infoLog)
+    private Object getIfPresentInternal(String cacheName, String fullKey, CacheCounter counter, boolean infoLog, long ttlSeconds)
     {
         L1Entry entry = l1.getIfPresent(fullKey);
         if (entry != null && entry.expireAt > System.currentTimeMillis())
@@ -347,24 +348,55 @@ public class MesCacheManager
             return entry.value;
         }
 
+        long now = System.currentTimeMillis();
+        long limit = now + TimeUnit.SECONDS.toMillis(ttlSeconds);
         Object value = getFromRedis(fullKey);
         if (value != null)
         {
             counter.redisHits.increment();
-            putL1(fullKey, value, 60);
+            try
+            {
+                // 不能让迟到的 L2 命中重新获得完整 TTL。余期未知时不提升到本机。
+                Long remaining = redisCache.redisTemplate.getExpire(REDIS_PREFIX + fullKey, TimeUnit.MILLISECONDS);
+                if (remaining != null && remaining > 0)
+                {
+                    promote(fullKey, value, Math.min(limit, now + remaining));
+                }
+            }
+            catch (RuntimeException ex)
+            {
+                log.debug("[cache] 无法读取 Redis 余期，跳过 L1 回填", ex);
+            }
             logHit(infoLog, "L2(Redis)", cacheName, fullKey);
             return value;
         }
 
         value = getFromMemcached(fullKey);
+        if (value instanceof L1Entry)
+        {
+            L1Entry stored = (L1Entry) value;
+            if (stored.expireAt <= System.currentTimeMillis())
+            {
+                return null;
+            }
+            value = stored.value;
+            promote(fullKey, value, Math.min(limit, stored.expireAt));
+        }
+        // 兼容升级前没有过期时间的裸值，仅在本次读取使用。
         if (value != null)
         {
             counter.memcachedHits.increment();
-            putL1(fullKey, value, 60);
             logHit(infoLog, "L2(Memcached)", cacheName, fullKey);
-            return value;
         }
-        return null;
+        return value;
+    }
+
+    private void promote(String fullKey, Object value, long expireAt)
+    {
+        if (expireAt > System.currentTimeMillis())
+        {
+            l1.put(fullKey, new L1Entry(value, expireAt));
+        }
     }
 
     private void logHit(boolean infoLog, String level, String cacheName, String fullKey)
@@ -473,6 +505,9 @@ public class MesCacheManager
      */
     public void evict(String cacheName, String key)
     {
+        if (!cacheActive()) return;
+        deleteRedis(cacheName + ":" + key);
+        deleteMemcached(cacheName + ":" + key);
         evictLocal(cacheName, key);
         broadcast(cacheName, key, false);
     }
@@ -482,6 +517,19 @@ public class MesCacheManager
      */
     public void clear(String cacheName)
     {
+        if (!cacheActive()) return;
+        // 共享 Redis 仅由发起端扫描一次，广播接收端不再重复扫描或误删后续回填。
+        if (properties.isRedisEnabled())
+        {
+            try
+            {
+                redisCache.deleteByPrefix(REDIS_PREFIX + cacheName + ":");
+            }
+            catch (RuntimeException ex)
+            {
+                log.warn("[cache] 清理 Redis 缓存失败 cache={}：{}", cacheName, ex.getMessage());
+            }
+        }
         clearLocal(cacheName);
         broadcast(cacheName, "*", true);
     }
@@ -497,8 +545,6 @@ public class MesCacheManager
         }
         String fullKey = cacheName + ":" + key;
         l1.invalidate(fullKey);
-        deleteRedis(fullKey);
-        deleteMemcached(fullKey);
     }
 
     /**
@@ -518,18 +564,7 @@ public class MesCacheManager
                 it.remove();
             }
         }
-        try
-        {
-            Collection<String> keys = redisCache.keys(REDIS_PREFIX + prefix + "*");
-            if (keys != null && !keys.isEmpty())
-            {
-                redisCache.deleteObject(keys);
-            }
-        }
-        catch (Exception e)
-        {
-            log.warn("[cache] 清理 Redis 缓存失败 cache={}：{}", cacheName, e.getMessage());
-        }
+        // 每个实例只知道自己写过的 Memcached 键，订阅端仍须清理这部分。
         Set<String> tracked = memcachedKeys.get(cacheName);
         if (tracked != null)
         {
@@ -755,7 +790,8 @@ public class MesCacheManager
 
     private void deleteRedis(String fullKey)
     {
-        if (!properties.isRedisEnabled() || !redisAvailable())
+        // 读降级期间仍尝试失效，防止恢复后读到旧值。
+        if (!properties.isRedisEnabled())
         {
             return;
         }
@@ -822,7 +858,9 @@ public class MesCacheManager
         try
         {
             String key = memcachedKey(fullKey);
-            memcached.set(key, (int) ttlSeconds, value);
+            // Memcached 的 get 不返回余期，随值保存原始截止时间。
+            memcached.set(key, (int) ttlSeconds,
+                    new L1Entry(value, System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(ttlSeconds)));
             trackMemcachedKey(fullKey, key);
         }
         catch (Exception e)
@@ -981,8 +1019,9 @@ public class MesCacheManager
     }
 
     /** L1 缓存条目，自带过期时间以便按 key 设置 TTL */
-    private static class L1Entry
+    private static class L1Entry implements java.io.Serializable
     {
+        private static final long serialVersionUID = 1L;
         private final Object value;
         private final long expireAt;
 

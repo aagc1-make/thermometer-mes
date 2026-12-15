@@ -1,11 +1,8 @@
 package com.ktg.mes.optimization.rmi;
 
-import java.util.List;
-
 import org.springframework.stereotype.Service;
 
 import com.ktg.mes.optimization.dto.OrderSummary;
-import com.ktg.mes.wm.domain.WmSalesOrder;
 import com.ktg.mes.wm.service.IWmSalesOrderService;
 
 /**
@@ -27,17 +24,6 @@ public class OrderQueryRemoteImpl implements OrderQueryRemote
     @Override
     public OrderSummary queryByOrderCode(String orderCode)
     {
-        if (orderCode == null || orderCode.trim().isEmpty())
-        {
-            return null;
-        }
-        WmSalesOrder query = new WmSalesOrder();
-        query.setOrderCode(orderCode.trim());
-        List<WmSalesOrder> list = wmSalesOrderService.selectWmSalesOrderList(query);
-        if (list == null || list.isEmpty())
-        {
-            return null;
-        }
-        return OrderSummary.from(list.get(0));
+        return OrderSummary.from(wmSalesOrderService.selectWmSalesOrderByOrderCode(orderCode));
     }
 }

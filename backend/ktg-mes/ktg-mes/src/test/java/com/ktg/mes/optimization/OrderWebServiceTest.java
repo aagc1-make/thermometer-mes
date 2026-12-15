@@ -2,14 +2,13 @@ package com.ktg.mes.optimization;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.ServerSocket;
-import java.util.Collections;
 
 import javax.xml.ws.Endpoint;
 
@@ -33,7 +32,7 @@ class OrderWebServiceTest
         order.setClientName("WebService 测试客户");
         order.setStatus("CONFIRMED");
         order.setTotalAmount(new BigDecimal("88.00"));
-        when(salesOrderService.selectWmSalesOrderList(any())).thenReturn(Collections.singletonList(order));
+        when(salesOrderService.selectWmSalesOrderByOrderCode(order.getOrderCode())).thenReturn(order);
 
         OrderWebServiceImpl implementation = new OrderWebServiceImpl(salesOrderService);
         int port = freePort();
@@ -49,6 +48,7 @@ class OrderWebServiceTest
             assertNotNull(result);
             assertEquals("SO-WS-001", result.getOrderCode());
             assertEquals("WebService 测试客户", result.getClientName());
+            assertNull(client.queryByOrderCode("SO-WS-00"));
         }
         finally
         {

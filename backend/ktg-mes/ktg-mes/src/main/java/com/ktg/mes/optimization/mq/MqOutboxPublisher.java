@@ -23,7 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 public class MqOutboxPublisher
 {
-    @Value("${MES_MQ_ENABLED:false}")
+    @Value("#{environment.getProperty('mes.mq.enabled', T(Boolean), false)}")
     private boolean mqEnabled;
     @Autowired
     private MqOutboxMapper outboxMapper;

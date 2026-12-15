@@ -37,7 +37,7 @@ import io.swagger.annotations.ApiOperation;
 @PreAuthorize("@ss.hasPermi('mes:wm:salesorder:list')")
 public class MqDemoController
 {
-    @Value("${MES_MQ_ENABLED:false}")
+    @Value("#{environment.getProperty('mes.mq.enabled', T(Boolean), false)}")
     private boolean mqEnabled;
 
     @Autowired
@@ -86,7 +86,7 @@ public class MqDemoController
     {
         if (!mqEnabled)
         {
-            return AjaxResult.error("RabbitMQ 未启用（MES_MQ_ENABLED=false）");
+            return AjaxResult.error("RabbitMQ 未启用（mes.mq.enabled=false）");
         }
         long start = System.currentTimeMillis();
         Map<String, Object> data = outboxService.submitOrderConfirm(orderId, SecurityUtils.getUsername());
@@ -126,7 +126,7 @@ public class MqDemoController
     {
         if (!mqEnabled)
         {
-            return AjaxResult.error("RabbitMQ 未启用（MES_MQ_ENABLED=false）");
+            return AjaxResult.error("RabbitMQ 未启用（mes.mq.enabled=false）");
         }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("resetFailed", outboxService.retryFailed());
@@ -154,7 +154,7 @@ public class MqDemoController
     {
         if (!mqEnabled)
         {
-            return AjaxResult.error("RabbitMQ 未启用（MES_MQ_ENABLED=false）");
+            return AjaxResult.error("RabbitMQ 未启用（mes.mq.enabled=false）");
         }
         return AjaxResult.success(dlqService.replayOne());
     }
@@ -170,7 +170,7 @@ public class MqDemoController
     {
         if (!mqEnabled)
         {
-            return AjaxResult.error("RabbitMQ 未启用（MES_MQ_ENABLED=false）");
+            return AjaxResult.error("RabbitMQ 未启用（mes.mq.enabled=false）");
         }
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("deviceCode", deviceCode);
@@ -198,7 +198,7 @@ public class MqDemoController
     {
         if (!mqEnabled)
         {
-            return AjaxResult.error("RabbitMQ 未启用（MES_MQ_ENABLED=false）");
+            return AjaxResult.error("RabbitMQ 未启用（mes.mq.enabled=false）");
         }
         // 打开失败开关：消费者期间收到该消息必定抛异常，3 次重试后进死信
         stringRedisTemplate.opsForValue().set(MqConstants.DEMO_FAIL_KEY, "1", java.time.Duration.ofMinutes(10));
@@ -243,7 +243,7 @@ public class MqDemoController
     {
         if (!mqEnabled)
         {
-            return AjaxResult.error("RabbitMQ 未启用（MES_MQ_ENABLED=false）");
+            return AjaxResult.error("RabbitMQ 未启用（mes.mq.enabled=false）");
         }
         com.ktg.mes.optimization.mq.MqOutbox outbox = outboxService.findByMessageId(messageId);
         if (outbox == null)

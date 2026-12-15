@@ -94,6 +94,19 @@ public class WmSalesOrderServiceImpl implements IWmSalesOrderService
     private WmBarCodeUtil wmBarCodeUtil;
 
     @Override
+    public WmSalesOrder selectWmSalesOrderByOrderCode(String orderCode)
+    {
+        if (StringUtils.isBlank(orderCode))
+        {
+            return null;
+        }
+        WmSalesOrder query = new WmSalesOrder();
+        query.setOrderCode(orderCode.trim());
+        // 复用唯一性检查的等值查询，避免列表模糊匹配返回其他订单。
+        return wmSalesOrderMapper.checkOrderCodeUnique(query);
+    }
+
+    @Override
     public WmSalesOrder selectWmSalesOrderByOrderId(Long orderId)
     {
         WmSalesOrder order = wmSalesOrderMapper.selectWmSalesOrderByOrderId(orderId);

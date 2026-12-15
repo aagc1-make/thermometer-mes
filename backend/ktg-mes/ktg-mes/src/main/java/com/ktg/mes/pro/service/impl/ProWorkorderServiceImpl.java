@@ -2,6 +2,8 @@ package com.ktg.mes.pro.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.ObjectUtil;
+import com.ktg.common.annotation.DataSource;
+import com.ktg.common.enums.DataSourceType;
 import com.ktg.common.constant.UserConstants;
 import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.common.utils.DateUtils;
@@ -182,6 +184,7 @@ public class ProWorkorderServiceImpl implements IProWorkorderService
     }
 
     @Override
+    @DataSource(DataSourceType.SLAVE) // 首页生产进度允许短暂延迟。普通工单查询还用于生产联动，保留主库。
     public AjaxResult getHomeList(ProWorkorder proWorkorder) {
         // 获取所有工单
         List<ProWorkorder> workorders = proWorkorderMapper.selectProWorkorderList(proWorkorder);

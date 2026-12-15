@@ -237,6 +237,12 @@ mes:
     cooldown-seconds: ${MES_ALERT_COOLDOWN:300}
     # 从库延迟告警阈值（秒）
     replica-delay-seconds: ${MES_ALERT_REPLICA_DELAY:2}
+    # 本实例最近 60 秒内，请求耗时达到阈值的次数达到指定数量时告警
+    http-slow-ms: ${MES_ALERT_HTTP_SLOW_MS:1000}
+    http-slow-count: ${MES_ALERT_HTTP_SLOW_COUNT:3}
+    # 本实例两轮定时巡检之间的命中率下限（0~1），低流量时不告警
+    cache-hit-rate: ${MES_ALERT_CACHE_HIT_RATE:0.8}
+    cache-min-lookups: ${MES_ALERT_CACHE_MIN_LOOKUPS:20}
     # 慢 SQL 告警阈值（毫秒）与条数阈值
     slow-sql-ms: ${MES_ALERT_SLOW_SQL_MS:1000}
     slow-sql-count: ${MES_ALERT_SLOW_SQL_COUNT:1}

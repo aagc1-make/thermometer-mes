@@ -1,7 +1,9 @@
 package com.ktg.mes.dv.service.impl;
 
 import cn.hutool.core.util.ObjectUtil;
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.constant.UserConstants;
+import com.ktg.mes.optimization.push.ScreenEventPublisher;
 import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.common.utils.DateUtils;
 import com.ktg.common.utils.StringUtils;
@@ -26,6 +28,12 @@ public class DvMachineryServiceImpl implements IDvMachineryService
 {
     @Autowired
     private DvMachineryMapper dvMachineryMapper;
+
+    @Autowired
+    private MesCacheManager cache;
+
+    @Autowired
+    private ScreenEventPublisher screen;
 
 
     @Autowired
@@ -84,7 +92,14 @@ public class DvMachineryServiceImpl implements IDvMachineryService
     public AjaxResult updateDvMachinery(DvMachinery dvMachinery)
     {
         dvMachinery.setUpdateTime(DateUtils.getNowDate());
-        return AjaxResult.success(dvMachineryMapper.updateDvMachinery(dvMachinery));
+        int rows = dvMachineryMapper.updateDvMachinery(dvMachinery);
+        // 桌面端和移动端复用同一更新入口，未命中记录时不推送事件。
+        if (rows > 0)
+        {
+            cache.clearAfterCommit(LIST_CACHE);
+            screen.publish("machinery", "edit", "machineryCode", dvMachinery.getMachineryCode());
+        }
+        return AjaxResult.success(rows);
     }
 
     /**

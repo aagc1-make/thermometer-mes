@@ -1,40 +1,60 @@
 package com.ktg.mes.optimization.monitor;
 
+import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
-/**
- * 轻量 HTTP 指标采集（OPS-01）：总请求数、5xx 数、近 10s/60s QPS、Top 接口。
- *
- * <p>不引入 actuator/micrometer，避免离线构建新增依赖；按秒分桶实现滑动窗口。</p>
- */
+/** 进程内 HTTP 指标。按秒保留 60 个桶，无需存储每次请求或请求参数。 */
 @Component
 public class RequestMetrics
 {
     private static final int WINDOW_SECONDS = 60;
-
     private final LongAdder total = new LongAdder();
-
     private final LongAdder serverErrors = new LongAdder();
-
-    private final LongAdder[] buckets = new LongAdder[WINDOW_SECONDS];
-
-    private final AtomicLongArray bucketSecond = new AtomicLongArray(WINDOW_SECONDS);
-
     private final ConcurrentHashMap<String, LongAdder> paths = new ConcurrentHashMap<>();
+    private final Bucket[] buckets = new Bucket[WINDOW_SECONDS];
+    private final Clock clock;
+    private final long slowMs;
 
-    public RequestMetrics()
+    private static class Bucket
     {
-        for (int i = 0; i < WINDOW_SECONDS; i++)
+        long second;
+        long count;
+        long elapsed;
+        long slow;
+        long max;
+        String slowestPath = "";
+
+        void merge(Bucket other)
         {
-            buckets[i] = new LongAdder();
+            count += other.count;
+            elapsed += other.elapsed;
+            slow += other.slow;
+            if (other.max > max)
+            {
+                max = other.max;
+                slowestPath = other.slowestPath;
+            }
         }
+    }
+
+    @Autowired
+    public RequestMetrics(Environment env)
+    {
+        this(Clock.systemUTC(), env.getProperty("mes.alert.http-slow-ms", Long.class, 1000L));
+    }
+
+    RequestMetrics(Clock clock, long slowMs)
+    {
+        this.clock = clock;
+        this.slowMs = Math.max(1L, slowMs);
     }
 
     public void record(String path, int status, long durationMs)
@@ -44,15 +64,32 @@ public class RequestMetrics
         {
             serverErrors.increment();
         }
-        long second = System.currentTimeMillis() / 1000L;
-        int slot = (int) (second % WINDOW_SECONDS);
-        if (bucketSecond.get(slot) != second)
+        String route = normalize(path);
+        paths.computeIfAbsent(route, key -> new LongAdder()).increment();
+        // 桶换秒和计数同锁，避免新秒首批请求并发 reset 造成漏记。
+        synchronized (buckets)
         {
-            bucketSecond.set(slot, second);
-            buckets[slot].reset();
+            long second = clock.millis() / 1000L;
+            int slot = (int) Math.floorMod(second, (long) WINDOW_SECONDS);
+            Bucket b = buckets[slot];
+            if (b == null || b.second != second)
+            {
+                b = new Bucket();
+                b.second = second;
+                buckets[slot] = b;
+            }
+            b.count++;
+            b.elapsed += Math.max(0L, durationMs);
+            if (durationMs >= slowMs)
+            {
+                b.slow++;
+            }
+            if (durationMs > b.max)
+            {
+                b.max = durationMs;
+                b.slowestPath = route;
+            }
         }
-        buckets[slot].increment();
-        paths.computeIfAbsent(normalize(path), key -> new LongAdder()).increment();
     }
 
     public long totalRequests()
@@ -67,12 +104,26 @@ public class RequestMetrics
 
     public long qpsLast10s()
     {
-        return windowCount(10) / 10L;
+        return window(10).count / 10L;
     }
 
     public long qpsLast60s()
     {
-        return windowCount(60) / 60L;
+        return window(60).count / 60L;
+    }
+
+    public Map<String, Object> latency()
+    {
+        Bucket b = window(WINDOW_SECONDS);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("windowSeconds", WINDOW_SECONDS);
+        data.put("thresholdMs", slowMs);
+        data.put("requests", b.count);
+        data.put("slowCount", b.slow);
+        data.put("avgMs", b.count == 0 ? 0D : ((double) b.elapsed / b.count));
+        data.put("maxMs", b.max);
+        data.put("slowestPath", b.slowestPath);
+        return data;
     }
 
     public Map<String, Object> snapshot()
@@ -83,6 +134,7 @@ public class RequestMetrics
         data.put("qpsLast10s", qpsLast10s());
         data.put("qpsLast60s", qpsLast60s());
         data.put("topPaths", topPaths(10));
+        data.put("latency", latency());
         return data;
     }
 
@@ -95,20 +147,21 @@ public class RequestMetrics
                         (a, b) -> a, LinkedHashMap::new));
     }
 
-    private long windowCount(int seconds)
+    private Bucket window(int seconds)
     {
-        long now = System.currentTimeMillis() / 1000L;
-        long from = now - seconds + 1;
-        long count = 0;
-        for (int slot = 0; slot < WINDOW_SECONDS; slot++)
+        Bucket result = new Bucket();
+        synchronized (buckets)
         {
-            long second = bucketSecond.get(slot);
-            if (second >= from && second <= now)
+            long now = clock.millis() / 1000L;
+            for (Bucket b : buckets)
             {
-                count += buckets[slot].sum();
+                if (b != null && b.second > now - seconds && b.second <= now)
+                {
+                    result.merge(b);
+                }
             }
         }
-        return count;
+        return result;
     }
 
     private String normalize(String path)
@@ -117,6 +170,7 @@ public class RequestMetrics
         {
             return "/";
         }
-        return path.replaceAll("/\\d+", "/{id}");
+        int query = path.indexOf('?');
+        return (query < 0 ? path : path.substring(0, query)).replaceAll("/\\d+", "/{id}");
     }
 }

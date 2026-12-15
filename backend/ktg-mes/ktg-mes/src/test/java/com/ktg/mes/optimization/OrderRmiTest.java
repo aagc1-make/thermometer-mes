@@ -2,7 +2,7 @@ package com.ktg.mes.optimization;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -13,7 +13,6 @@ import java.rmi.Naming;
 import java.rmi.registry.LocateRegistry;
 import java.rmi.registry.Registry;
 import java.rmi.server.UnicastRemoteObject;
-import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +33,7 @@ class OrderRmiTest
         order.setClientName("RMI 测试客户");
         order.setStatus("CONFIRMED");
         order.setTotalAmount(new BigDecimal("120.50"));
-        when(salesOrderService.selectWmSalesOrderList(any())).thenReturn(Collections.singletonList(order));
+        when(salesOrderService.selectWmSalesOrderByOrderCode(order.getOrderCode())).thenReturn(order);
 
         OrderQueryRemoteImpl implementation = new OrderQueryRemoteImpl(salesOrderService);
         int port = freePort();
@@ -49,6 +48,7 @@ class OrderRmiTest
             assertNotNull(result);
             assertEquals("SO-RMI-001", result.getOrderCode());
             assertEquals("RMI 测试客户", result.getClientName());
+            assertNull(client.queryByOrderCode("SO-RMI-00"));
         }
         finally
         {

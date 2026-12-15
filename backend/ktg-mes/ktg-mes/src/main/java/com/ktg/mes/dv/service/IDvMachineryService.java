@@ -13,6 +13,8 @@ import java.util.List;
  */
 public interface IDvMachineryService 
 {
+    String LIST_CACHE = "dv_machinery_list";
+
     /**
      * 查询设备
      * 

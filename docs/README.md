@@ -2,6 +2,7 @@
 
 ## 开发和部署
 
+- [红外测温枪 MES 系统三轮优化总结](MES三轮优化总结.md)
 - [项目介绍与启动步骤](../README.md)：技术栈、依赖、数据库初始化、开发启动和测试命令。
 - [启动说明](启动说明.md)：本机 IDEA、JDK 和中间件启动记录；其中安装路径需按本机环境调整。
 - [后端数据库配置示例](../backend/ktg-mes/ktg-admin/src/main/resources/application-druid.example.yml)：复制为同目录的 `application-druid.yml` 后填写连接信息。

@@ -19,14 +19,8 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * 图谱增量数据 ETL 同步（GRAPH-02）。
  *
- * <p>两条来源统一落到 `mes_graph_sync_event` 事件队列：</p>
- * <ol>
- *   <li>Outbox 事件：订单确认消费成功后立即入队（{@link #publishOrderById(Long)}）；</li>
- *   <li>水位补扫：每 5 秒按 create_time 扫描新增订单/工单并补发事件，保证 MQ 关闭时也能在 5 秒内生成节点。</li>
- * </ol>
- *
- * <p>消费端用 MERGE 写入 Neo4j，重复事件不会重复建点；Neo4j 不可用时事件保持 FAILED，
- * 恢复后调用 {@link #syncNow(int)} 补跑，不影响订单确认主链路。</p>
+ * <p>V7 触发器在源表事务内记录增删改及改号，MQ 与手工补扫沿用既有事件格式。
+ * 事件消费时重新读取主库，故障重试不会重放旧的属性快照。</p>
  */
 @Slf4j
 @Service
@@ -39,7 +33,7 @@ public class GraphIncrementalSyncService
     /** 水位扫描分布式锁：三实例只让一个执行补水扫，避免重复入队 */
     private static final String SCAN_LOCK_KEY = "mes:graph:scan:lock";
 
-    private static final int MAX_RETRY = 3;
+    static final int MAX_RETRY = 3;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -49,6 +43,12 @@ public class GraphIncrementalSyncService
 
     @Autowired
     private BusinessGraphClient graphClient;
+
+    @Autowired
+    private GraphChangeWriter changeWriter;
+
+    @Autowired
+    private GraphWriteLock writeLock;
 
     @Autowired
     private StringRedisTemplate redisTemplate;
@@ -127,10 +127,11 @@ public class GraphIncrementalSyncService
      */
     public Map<String, Object> publishEvent(String type, String code)
     {
-        String eventType = type == null ? "" : type.trim().toUpperCase();
-        if (!"ORDER_CONFIRMED".equals(eventType) && !"WORKORDER_CREATED".equals(eventType))
+        String eventType = type == null ? "" : type.trim().toUpperCase(java.util.Locale.ROOT);
+        GraphChangeWriter.Entity.forEvent(eventType);
+        if (code == null || code.trim().isEmpty() || code.trim().length() > 64)
         {
-            throw new IllegalArgumentException("type 仅支持 ORDER_CONFIRMED / WORKORDER_CREATED");
+            throw new IllegalArgumentException("业务编号长度须为 1 到 64");
         }
         boolean created = publish(eventType, code);
         Map<String, Object> data = new LinkedHashMap<>();
@@ -171,6 +172,26 @@ public class GraphIncrementalSyncService
             data.put("reason", "图库降级开关为 OFF");
             return data;
         }
+        if (!graphClient.configured())
+        {
+            data.put("synced", 0);
+            data.put("skipped", true);
+            data.put("reason", "Neo4j 未配置，保留待同步事件");
+            return data;
+        }
+        return writeLock.withLock(this::processLocked, () -> {
+            data.put("synced", 0);
+            data.put("skipped", true);
+            data.put("reason", "其他实例正在同步");
+            return data;
+        });
+    }
+
+    private Map<String, Object> processLocked()
+    {
+        Map<String, Object> data = new LinkedHashMap<>();
+        // 已持有全局写锁，之前进程异常退出遗留的 RUNNING 可以安全重新消费。
+        jdbcTemplate.update("UPDATE mes_graph_sync_event SET status='NEW' WHERE status='RUNNING'");
         List<Map<String, Object>> pending = jdbcTemplate.queryForList(
                 "SELECT id, event_type, biz_code FROM mes_graph_sync_event "
                         + "WHERE status IN ('NEW','FAILED') AND retry_count < ? "
@@ -192,12 +213,19 @@ public class GraphIncrementalSyncService
             String bizCode = String.valueOf(row.get("biz_code"));
             try
             {
-                Map<String, Object> result = eventType.contains("WORKORDER")
-                        ? businessGraphService.upsertWorkorderChain(bizCode)
-                        : businessGraphService.upsertOrderChain(bizCode);
+                GraphChangeWriter.Entity entity = GraphChangeWriter.Entity.forEvent(eventType);
+                if ("ORDER_CONFIRMED".equals(eventType))
+                {
+                    businessGraphService.upsertOrderChain(bizCode);
+                }
+                else if ("WORKORDER_CREATED".equals(eventType))
+                {
+                    businessGraphService.upsertWorkorderChain(bizCode);
+                }
+                changeWriter.refresh(entity, bizCode);
                 jdbcTemplate.update("UPDATE mes_graph_sync_event SET status='DONE', retry_count=0, "
                         + "next_retry_time=NULL, detail=? WHERE id=?",
-                        "已 MERGE 写入 Neo4j：" + eventType + " " + bizCode + " " + result.get("relations"), id);
+                        "已按主库当前状态同步：" + eventType + " " + bizCode, id);
                 synced++;
                 markLastSync();
             }
@@ -208,6 +236,11 @@ public class GraphIncrementalSyncService
                         + "retry_count=retry_count+1, next_retry_time=DATE_ADD(NOW(3), INTERVAL 5 SECOND), "
                         + "detail=? WHERE id=?", truncate(e.getMessage()), id);
                 log.warn("[graph] 事件写入失败 {} {}：{}", eventType, bizCode, e.getMessage());
+                // 服务端不可达时本轮及时退出，不让连续 HTTP 超时阻塞其它定时任务。
+                if (e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException)
+                {
+                    break;
+                }
             }
         }
         data.put("synced", synced);
@@ -309,7 +342,7 @@ public class GraphIncrementalSyncService
         {
             return false;
         }
-        String eventId = eventType + ":" + bizCode.trim() + ":" + System.currentTimeMillis();
+        String eventId = java.util.UUID.randomUUID().toString();
         String biz = bizCode.trim();
         try
         {

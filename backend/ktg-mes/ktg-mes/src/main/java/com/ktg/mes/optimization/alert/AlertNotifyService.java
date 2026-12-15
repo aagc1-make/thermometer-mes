@@ -29,16 +29,20 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.mes.optimization.db.ReplicaDelayMonitor;
+import com.ktg.mes.optimization.monitor.RequestMetrics;
 import com.ktg.mes.optimization.monitor.SlowSqlService;
 
 /**
  * 告警通知渠道（OPS-05）：阈值巡检 + 飞书/企业微信 Webhook 与 SMTP 邮件双通道触达 + 冷却去重。
  *
- * <p>巡检两个数据源：</p>
+ * <p>巡检数据源：</p>
  * <ul>
  *   <li>{@link ReplicaDelayMonitor}：从库复制延迟超过 {@code mes.alert.replica-delay-seconds}
  *       或复制线程停止；</li>
+ *   <li>{@link RequestMetrics}：最近一分钟慢请求数；</li>
+ *   <li>{@link MesCacheManager}：定时巡检之间的增量缓存命中率；</li>
  *   <li>{@link SlowSqlService}：Druid 采集到的慢 SQL 超过 {@code mes.alert.slow-sql-ms}。</li>
  * </ul>
  *
@@ -89,6 +93,21 @@ public class AlertNotifyService
     private int slowSqlAlertCount;
 
     private long checkIntervalMs;
+    private long httpSlowCount;
+    private double cacheHitRate;
+    private long cacheMinLookups;
+
+    // 仅定时巡检推进基线，避免用户手工检查清零本轮样本。
+    private long lastLookups;
+    private long lastHits;
+    private long lastSampleMs = System.currentTimeMillis();
+    private volatile Map<String, Object> lastCheck = Collections.emptyMap();
+
+    @Autowired
+    private MesCacheManager cacheManager;
+
+    @Autowired
+    private RequestMetrics requestMetrics;
 
     /** 配置首次使用时从 Environment 读取，避免过早注入拿不到 yml 配置 */
     private volatile boolean configLoaded;
@@ -139,7 +158,7 @@ public class AlertNotifyService
         {
             return;
         }
-        evaluate();
+        evaluate(true);
     }
 
     /**
@@ -174,6 +193,14 @@ public class AlertNotifyService
             slowSqlAlertMs = environment.getProperty("mes.alert.slow-sql-ms", Long.class, 1000L);
             slowSqlAlertCount = environment.getProperty("mes.alert.slow-sql-count", Integer.class, 1);
             checkIntervalMs = environment.getProperty("mes.alert.check-interval-ms", Long.class, 30000L);
+            httpSlowCount = Math.max(1L, environment.getProperty("mes.alert.http-slow-count", Long.class, 3L));
+            cacheHitRate = environment.getProperty("mes.alert.cache-hit-rate", Double.class, 0.8D);
+            if (!Double.isFinite(cacheHitRate) || cacheHitRate < 0D || cacheHitRate > 1D)
+            {
+                log.warn("[alert] mes.alert.cache-hit-rate 需在 0 到 1 之间，使用默认值 0.8");
+                cacheHitRate = 0.8D;
+            }
+            cacheMinLookups = Math.max(1L, environment.getProperty("mes.alert.cache-min-lookups", Long.class, 20L));
             configLoaded = true;
         }
     }
@@ -184,12 +211,12 @@ public class AlertNotifyService
     public Map<String, Object> checkNow()
     {
         ensureConfig();
-        Map<String, Object> data = evaluate();
+        Map<String, Object> data = evaluate(false);
         data.put("enabled", enabled);
         return data;
     }
 
-    private Map<String, Object> evaluate()
+    private Map<String, Object> evaluate(boolean scheduled)
     {
         Map<String, Object> data = new LinkedHashMap<>();
         if (!running.compareAndSet(false, true))
@@ -199,14 +226,90 @@ public class AlertNotifyService
         }
         try
         {
+            data.put("checkedAt", System.currentTimeMillis());
+            data.put("instance", instanceId);
+            data.put("httpLatency", evaluateHttp());
+            data.put("cacheHitRate", evaluateCache(scheduled));
             data.put("replica", evaluateReplica());
             data.put("slowSql", evaluateSlowSql());
+            lastCheck = new LinkedHashMap<>(data);
         }
         finally
         {
             running.set(false);
         }
         return data;
+    }
+
+    private Map<String, Object> evaluateHttp()
+    {
+        Map<String, Object> result = requestMetrics.latency();
+        long count = longValue(result.get("slowCount"));
+        result.put("thresholdCount", httpSlowCount);
+        result.put("triggered", count >= httpSlowCount);
+        if (count >= httpSlowCount)
+        {
+            result.put("notify", notify("http-latency", "P2", "接口响应耗时过长",
+                    "最近 60 秒 " + count + " 次请求耗时达到 " + result.get("thresholdMs") + "ms，最慢 "
+                            + result.get("slowestPath") + " 用时 " + result.get("maxMs") + "ms"));
+        }
+        return result;
+    }
+
+    private Map<String, Object> evaluateCache(boolean scheduled)
+    {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("threshold", cacheHitRate);
+        result.put("minLookups", cacheMinLookups);
+        result.put("triggered", false);
+        try
+        {
+            Map<String, Object> snapshot = cacheManager.stats();
+            long now = System.currentTimeMillis();
+            long lookups = longValue(snapshot.get("lookups"));
+            long hits = longValue(snapshot.get("hits"));
+            long requests = lookups - lastLookups;
+            long matched = hits - lastHits;
+            result.put("windowMs", now - lastSampleMs);
+            if (scheduled)
+            {
+                lastLookups = lookups;
+                lastHits = hits;
+                lastSampleMs = now;
+            }
+            if (!Boolean.TRUE.equals(snapshot.get("enabled")))
+            {
+                result.put("skipped", "缓存已关闭");
+                return result;
+            }
+            // LongAdder 分项采集非原子，切点在并发查询中途时本轮可能不完整。
+            if (requests < 0 || matched < 0 || matched > requests)
+            {
+                result.put("skipped", "计数器已重置或采样不完整");
+                return result;
+            }
+            result.put("lookups", requests);
+            result.put("hits", matched);
+            if (requests < cacheMinLookups)
+            {
+                result.put("skipped", "本轮查询量不足");
+                return result;
+            }
+            double rate = (double) matched / requests;
+            result.put("hitRate", rate);
+            if (rate < cacheHitRate)
+            {
+                result.put("triggered", true);
+                result.put("notify", notify("cache-hit-rate", "P2", "缓存命中率过低",
+                        "本轮 " + requests + " 次查询命中 " + matched + " 次，命中率 "
+                                + Math.round(rate * 10000D) / 100D + "%，低于 " + cacheHitRate * 100D + "%"));
+            }
+        }
+        catch (RuntimeException ex)
+        {
+            result.put("error", ex.getMessage());
+        }
+        return result;
     }
 
     private Map<String, Object> evaluateReplica()
@@ -217,6 +320,8 @@ public class AlertNotifyService
         {
             Map<String, Object> snapshot = replicaDelayMonitor.snapshot();
             Object nodes = snapshot.get("nodes");
+            result.put("nodes", nodes);
+            result.put("masterDown", Boolean.TRUE.equals(snapshot.get("masterDown")));
             if (nodes instanceof Map)
             {
                 for (Map.Entry<?, ?> entry : ((Map<?, ?>) nodes).entrySet())
@@ -229,7 +334,9 @@ public class AlertNotifyService
                     Map<?, ?> node = (Map<?, ?>) value;
                     long delay = longValue(node.get("delaySeconds"));
                     boolean healthy = Boolean.TRUE.equals(node.get("healthy"));
-                    if (!healthy || delay > replicaDelayAlertSeconds)
+                    if (!healthy || delay > replicaDelayAlertSeconds
+                            || Boolean.FALSE.equals(node.get("ioThreadRunning"))
+                            || Boolean.FALSE.equals(node.get("sqlThreadRunning")))
                     {
                         problems.add(entry.getKey() + " 延迟 " + delay + "s（阈值 " + replicaDelayAlertSeconds
                                 + "s，healthy=" + healthy + "，" + node.get("detail") + "）");
@@ -356,6 +463,11 @@ public class AlertNotifyService
         data.put("slowSqlThresholdMs", slowSqlAlertMs);
         data.put("slowSqlCountThreshold", slowSqlAlertCount);
         data.put("checkIntervalMs", checkIntervalMs);
+        data.put("httpSlowThresholdMs", requestMetrics.latency().get("thresholdMs"));
+        data.put("httpSlowCountThreshold", httpSlowCount);
+        data.put("cacheHitRateThreshold", cacheHitRate);
+        data.put("cacheMinLookups", cacheMinLookups);
+        data.put("lastCheck", lastCheck);
         data.put("sentCount", sentCount.get());
         data.put("failedCount", failedCount.get());
         data.put("mailSentCount", mailSentCount.get());
@@ -376,6 +488,12 @@ public class AlertNotifyService
     {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("type", type);
+        if (!enabled)
+        {
+            // 总开关关闭时手工检查仍展示异常，但不发送，仅 /alert/test 可显式测试通道。
+            data.put("skipped", "告警通知已关闭");
+            return data;
+        }
         data.put("cooldownKey", "mes:alert:cooldown:" + type);
         if (!acquireCooldown("mes:alert:cooldown:" + type))
         {

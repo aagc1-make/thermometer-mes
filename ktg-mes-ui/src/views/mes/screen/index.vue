@@ -4,9 +4,9 @@
       <header class="ds-head">
         <div class="ds-head__side">
           <span class="ds-dot"></span>
-          <span>数据源：{{ kpi.woTotal ? '在线' : '连接中' }}</span>
+          <span role="status">数据源：{{ productionState }}</span>
           <span class="ds-sep">|</span>
-          <span>刷新：30s</span>
+          <span>刷新：{{ fallbackTimer ? '10s' : '30s' }}</span>
           <span class="ds-sep">|</span>
           <span>推送：{{ wsStatus }}</span>
           <span class="ds-sep">|</span>
@@ -15,7 +15,7 @@
         <h1 class="ds-head__title">红外测温枪 MES · 生产运行大屏</h1>
         <div class="ds-head__side ds-head__side--right">
           <span class="ds-time">{{ updatedAt }}</span>
-          <button class="ds-btn" :disabled="loading" @click="loadAll">刷新</button>
+          <button class="ds-btn" :disabled="loading" @click="loadAll()">{{ loading ? '刷新中' : (failed || regionFailed ? '重试' : '刷新') }}</button>
           <button class="ds-btn" @click="toggleFullscreen">{{ isFullscreen ? '退出全屏' : '全屏' }}</button>
           <button class="ds-btn" @click="openCockpit">驾驶舱</button>
         </div>
@@ -60,10 +60,12 @@
           <section class="ds-panel">
             <h2 class="ds-panel__title">
               区域订单排行
-              <span class="ds-panel__hint">点击省份下钻</span>
+              <span class="ds-panel__hint">{{ regionState || (selectedProvince ? '再次点击返回' : '点击省份下钻') }}</span>
             </h2>
             <ul class="ds-rank">
-              <li v-for="(row, i) in regionRank" :key="row.name" class="ds-rank__item" @click="drill(row.name)">
+              <li v-for="(row, i) in regionRank" :key="row.name" class="ds-rank__item"
+                  role="button" tabindex="0" :aria-pressed="selectedProvince === row.name"
+                  @click="drill(row.name)" @keydown.enter.prevent="drill(row.name)" @keydown.space.prevent="drill(row.name)">
                 <span class="ds-rank__no" :class="{ 'is-top': i < 3 }">{{ i + 1 }}</span>
                 <span class="ds-rank__name">{{ row.name }}</span>
                 <span class="ds-rank__bar">
@@ -71,7 +73,7 @@
                 </span>
                 <span class="ds-rank__value">{{ row.value }}</span>
               </li>
-              <li v-if="!regionRank.length" class="ds-rank__empty">暂无区域订单数据</li>
+              <li v-if="!regionRank.length" class="ds-rank__empty">{{ regionState || '暂无区域订单数据' }}</li>
             </ul>
           </section>
         </div>
@@ -85,6 +87,7 @@ import * as echarts from 'echarts'
 import 'echarts/map/js/china'
 import screenfull from 'screenfull'
 import request from '@/utils/request'
+import { checkPermi } from '@/utils/permission'
 
 const STAGE_W = 1920
 const STAGE_H = 1080
@@ -110,6 +113,9 @@ const PROVINCE_POS = {
   青海: [101.8, 36.6], 宁夏: [106.3, 38.5], 新疆: [87.6, 43.8], 台湾: [121.5, 25.0],
   香港: [114.2, 22.3], 澳门: [113.5, 22.2]
 }
+
+const PRODUCTION = ['workorder', 'feedback', 'stock', 'machinery']
+const ALL_SECTIONS = [...PRODUCTION, 'sales']
 
 const STATUS_NAME = {
   DRAFT: '草稿',
@@ -141,17 +147,34 @@ export default {
       deviceEvent: null,
       updatedAt: '-',
       charts: {},
-      workorderRows: [],
-      feedbackRows: [],
-      stockRows: [],
-      machineryRows: [],
+      failed: false,
+      regionFailed: false,
+      regionReady: false,
+      pendingRefresh: [],
+      trend: [],
+      workorders: {},
+      machines: {},
       regionRows: [],
-      regionRank: [],
       selectedProvince: '',
       kpi: { woTotal: 0, woDone: 0, rate: 0, unq: 0, stock: 0, stockWh: 0, machRate: 0, machRun: 0, machTotal: 0 }
     }
   },
   computed: {
+    productionState() {
+      if (!checkPermi(['mes:pro:feedback:list'])) return '无报工权限'
+      if (this.failed) return this.updatedAt === '-' ? '加载失败' : '显示上次数据'
+      return this.updatedAt === '-' ? '连接中' : '在线'
+    },
+    regionState() {
+      if (!checkPermi(['mes:wm:salesorder:list'])) return '无销售订单权限'
+      if (this.regionFailed) return this.regionReady ? '上次区域数据' : '区域加载失败'
+      return this.regionReady ? '' : '加载中'
+    },
+    regionRank() {
+      return this.selectedProvince
+        ? this.regionRows.filter(r => r.name === this.selectedProvince)
+        : this.regionRows
+    },
     stageStyle() {
       return {
         transform: `translate(-50%, -50%) scale(${this.scale})`
@@ -195,7 +218,7 @@ export default {
       this.resize()
       this.initCharts()
       this.loadAll()
-      this.timer = setInterval(this.loadAll, 30000)
+      this.timer = setInterval(() => { if (!this.fallbackTimer) this.loadAll() }, 30000)
       this.initPush()
     })
     window.addEventListener('resize', this.resize)
@@ -218,7 +241,7 @@ export default {
       try {
         this.ws = new WebSocket(`${proto}//${window.location.host}/websocket/mes`)
       } catch (e) {
-        this.wsStatus = '不可用'
+        this.startFallbackPolling()
         return
       }
       this.ws.onopen = () => {
@@ -239,13 +262,20 @@ export default {
         } catch (err) {
           return
         }
+        if (!evt || typeof evt.type !== 'string') return
         this.lastPushAt = evt.time || '-'
         // MQ-04：设备事件走 RabbitMQ -> Redis 广播 -> WebSocket，直接更新事件条
-        if (evt.type === 'device' && evt.data) {
-          this.deviceEvent = evt.data
+        if (evt.type === 'device') {
+          if (evt.data) this.deviceEvent = evt.data
           return
         }
-        this.scheduleReload()
+        if (evt.type === 'shipment') {
+          // 出库草稿不会改变库存；执行时与过账事件合并。
+          if (evt.action === 'execute') this.scheduleReload(['stock'])
+          return
+        }
+        // 兼容旧服务发来的未知事件，保留全量兜底。
+        this.scheduleReload(ALL_SECTIONS.includes(evt.type) ? [evt.type] : ALL_SECTIONS)
       }
       this.ws.onclose = () => {
         this.wsStatus = '重连中'
@@ -286,16 +316,19 @@ export default {
         this.wsRetry = null
       }
       if (this.ws) {
-        this.ws.onclose = null
+        this.ws.onopen = this.ws.onclose = this.ws.onmessage = this.ws.onerror = null
         this.ws.close()
         this.ws = null
       }
     },
-    scheduleReload() {
-      if (this.reloadTimer) return
+    scheduleReload(sections) {
+      this.pendingRefresh = [...new Set([...this.pendingRefresh, ...sections])]
+      if (this.reloadTimer || this.loading) return
       this.reloadTimer = setTimeout(() => {
         this.reloadTimer = null
-        this.loadAll()
+        const pending = this.pendingRefresh
+        this.pendingRefresh = []
+        this.loadSections(pending)
       }, 300)
     },
     resize() {
@@ -312,85 +345,67 @@ export default {
       this.charts.flow = echarts.init(this.$refs.chartFlow)
       this.charts.device = echarts.init(this.$refs.chartDevice)
     },
-    async apiList(url) {
-      const rows = []
-      let pageNum = 1
-      let total = 0
-      do {
-        const res = await request({ url, method: 'get', params: { pageNum, pageSize: 500 } })
-        const page = res.rows || []
-        total = res.total == null ? rows.length + page.length : Number(res.total)
-        rows.push(...page)
-        pageNum++
-      } while (rows.length < total)
-      return rows
+    loadAll(includeRegion = true) {
+      return this.loadSections(includeRegion ? ALL_SECTIONS : PRODUCTION)
     },
-    async loadAll() {
-      if (this.loading) return
+    async loadSections(sections) {
+      // 推送恰好落在请求执行期间时，合并成一次尾随刷新，不能直接丢掉。
+      if (this.loading) {
+        this.scheduleReload(sections)
+        return
+      }
       this.loading = true
       try {
-        const [wo, fb, st, mc] = await Promise.all([
-          this.apiList('/mes/pro/workorder/list'),
-          this.apiList('/mes/pro/feedback/list'),
-          this.apiList('/mes/wm/wmstock/list'),
-          this.apiList('/mes/dv/machinery/list')
-        ])
-        this.workorderRows = wo
-        this.feedbackRows = fb
-        this.stockRows = st
-        this.machineryRows = mc
-        this.computeKpi()
-        this.renderTrend()
-        this.renderFunnel()
-        this.renderDevice()
-        await this.loadRegion()
-        this.updatedAt = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-      } catch (e) {
-        this.updatedAt = '数据加载失败'
+        const tasks = []
+        const changed = PRODUCTION.filter(section => sections.includes(section))
+        if (changed.length && checkPermi(['mes:pro:feedback:list'])) {
+          // 首次加载未成功时，局部快照不能替代完整数据。
+          tasks.push(this.loadProduction(this.updatedAt === '-' || this.failed ? PRODUCTION : changed))
+        }
+        if (sections.includes('sales') && checkPermi(['mes:wm:salesorder:list'])) tasks.push(this.loadRegion())
+        await Promise.all(tasks)
       } finally {
         this.loading = false
+        if (!this._isDestroyed && this.pendingRefresh.length) this.scheduleReload([])
       }
     },
-    computeKpi() {
-      const finished = this.feedbackRows.filter(r => r.status === 'FINISHED')
-      const fbTotal = finished.reduce((s, r) => s + Number(r.quantityFeedback || 0), 0)
-      const fbQualified = finished.reduce((s, r) => s + Number(r.quantityQualified || 0), 0)
-      const machRun = this.machineryRows.filter(r => r.status === 'WORKING').length
-      const stock = this.stockRows.reduce((s, r) => s + Number(r.quantityOnhand || 0), 0)
-      const warehouses = new Set(this.stockRows.map(r => r.warehouseCode || r.warehouseName))
-      this.kpi = {
-        woTotal: this.workorderRows.length,
-        woDone: this.workorderRows.filter(r => r.status === 'FINISHED').length,
-        rate: fbTotal > 0 ? Math.round((fbQualified / fbTotal) * 1000) / 10 : 0,
-        unq: Math.max(0, Math.round((fbTotal - fbQualified) * 100) / 100),
-        stock: Math.round(stock * 100) / 100,
-        stockWh: warehouses.size,
-        machRun,
-        machTotal: this.machineryRows.length,
-        machRate: this.machineryRows.length ? Math.round((machRun / this.machineryRows.length) * 1000) / 10 : 0
+    async loadProduction(sections) {
+      try {
+        const params = sections.length === PRODUCTION.length ? {} : { sections: sections.join(',') }
+        const { data } = await request({ url: '/mes/optimization/screen/production', method: 'get', params })
+        if (this._isDestroyed) return
+        const feedback = sections.includes('feedback')
+        const workorder = sections.includes('workorder')
+        const machinery = sections.includes('machinery')
+        if (!data || !data.kpi || !Number.isFinite(Number(data.updatedAt)) ||
+            (feedback && !Array.isArray(data.trend)) || (workorder && !data.workorders) ||
+            (machinery && !data.machines)) throw new Error('无效的生产汇总')
+        this.kpi = { ...this.kpi, ...data.kpi }
+        if (feedback) {
+          this.trend = data.trend
+          this.renderTrend()
+        }
+        if (workorder) {
+          this.workorders = data.workorders
+          this.renderFunnel()
+        }
+        if (machinery) {
+          this.machines = data.machines
+          this.renderDevice()
+        }
+        this.updatedAt = new Date(Number(data.updatedAt)).toLocaleTimeString('zh-CN', { hour12: false })
+        this.failed = false
+      } catch (e) {
+        this.failed = true
       }
     },
     renderTrend() {
-      const sum = {}
-      this.feedbackRows
-        .filter(r => r.status === 'FINISHED')
-        .forEach(r => {
-          const day = String(r.feedbackTime || r.createTime || '').slice(0, 10)
-          if (!day) return
-          sum[day] = (sum[day] || 0) + Number(r.quantityQualified || 0)
-        })
-      const p = n => String(n).padStart(2, '0')
-      const days = []
-      for (let i = 13; i >= 0; i--) {
-        const d = new Date(Date.now() - i * 86400000)
-        days.push(`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`)
-      }
       this.charts.trend.setOption({
         tooltip: Object.assign({ trigger: 'axis' }, TOOLTIP),
         grid: { left: 56, right: 28, top: 30, bottom: 30 },
         xAxis: {
           type: 'category',
-          data: days.map(d => d.slice(5)),
+          data: this.trend.map(point => point.day.slice(5)),
           boundaryGap: false,
           axisTick: { show: false },
           axisLine: AXIS_LINE,
@@ -416,21 +431,17 @@ export default {
               { offset: 1, color: 'rgba(35,209,255,0)' }
             ])
           },
-          data: days.map(d => Math.round((sum[d] || 0) * 100) / 100)
+          data: this.trend.map(point => Number(point.value))
         }]
       }, true)
     },
     renderFunnel() {
       const order = ['DRAFT', 'CONFIRMED', 'PRODUCING', 'FINISHED']
-      const counter = {}
-      this.workorderRows.forEach(r => {
-        const key = r.status || 'DRAFT'
-        counter[key] = (counter[key] || 0) + 1
-      })
+      const counter = this.workorders
       const keys = order.filter(k => counter[k]).concat(
         Object.keys(counter).filter(k => order.indexOf(k) === -1)
       )
-      const data = keys.map(k => ({ name: STATUS_NAME[k] || k, value: counter[k] }))
+      const data = keys.map(k => ({ name: STATUS_NAME[k] || k, value: Number(counter[k]) }))
       this.charts.funnel.setOption({
         tooltip: Object.assign({ trigger: 'item', formatter: '{b}：{c} 单' }, TOOLTIP),
         color: ['#2b7dff', '#23d1ff', '#00ffa3', '#ffb020', '#ff5b5b', '#8f7bff'],
@@ -451,13 +462,9 @@ export default {
       }, true)
     },
     renderDevice() {
-      const counter = {}
-      this.machineryRows.forEach(r => {
-        const key = r.status || 'UNKNOWN'
-        counter[key] = (counter[key] || 0) + 1
-      })
+      const counter = this.machines
       const nameMap = { WORKING: '运行', IDLE: '待机', STOP: '停机', FAULT: '故障', MAINTENANCE: '保养' }
-      const entries = Object.keys(counter).map(k => ({ name: nameMap[k] || k, value: counter[k] }))
+      const entries = Object.keys(counter).map(k => ({ name: nameMap[k] || k, value: Number(counter[k]) }))
       this.charts.device.setOption({
         tooltip: Object.assign({ trigger: 'item', formatter: '{b}：{c} 台 ({d}%)' }, TOOLTIP),
         color: ['#00ffa3', '#23d1ff', '#ffb020', '#ff5b5b', '#8f7bff'],
@@ -475,17 +482,19 @@ export default {
       }, true)
     },
     async loadRegion() {
-      let rows = []
       try {
-        const res = await request({ url: '/mes/optimization/screen/region', method: 'get' })
-        rows = (res && res.data) || []
+        const { data } = await request({ url: '/mes/optimization/screen/region', method: 'get' })
+        if (this._isDestroyed) return
+        if (!Array.isArray(data)) throw new Error('无效的区域汇总')
+        this.regionRows = data
+        if (!data.some(row => row.name === this.selectedProvince)) this.selectedProvince = ''
+        this.renderMap()
+        this.renderFlow()
+        this.regionReady = true
+        this.regionFailed = false
       } catch (e) {
-        rows = []
+        this.regionFailed = true
       }
-      this.regionRows = rows
-      this.regionRank = [...rows].sort((a, b) => Number(b.value || 0) - Number(a.value || 0))
-      this.renderMap()
-      this.renderFlow()
     },
     renderMap() {
       const data = this.regionRows.map(r => ({ name: r.name, value: Number(r.value || 0), amount: r.amount }))
@@ -562,10 +571,8 @@ export default {
       }, true)
     },
     drill(name) {
+      if (!this.regionRows.some(row => row.name === name)) return
       this.selectedProvince = this.selectedProvince === name ? '' : name
-      this.regionRank = this.selectedProvince
-        ? this.regionRank.filter(r => r.name === this.selectedProvince)
-        : [...this.regionRows].sort((a, b) => Number(b.value || 0) - Number(a.value || 0))
       this.renderFlow()
     },
     barWidth(value) {
@@ -852,6 +859,11 @@ export default {
   padding: 0 4px 0 0;
   list-style: none;
   overflow: hidden;
+
+  &__item:focus-visible {
+    outline: 2px solid #23d1ff;
+    outline-offset: -2px;
+  }
 
   &__item {
     display: flex;

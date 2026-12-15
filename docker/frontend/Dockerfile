@@ -14,5 +14,6 @@ RUN npm run build:prod
 FROM nginx:1.27-alpine
 ENV TZ=Asia/Shanghai
 COPY docker/frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=755 docker/frontend/25-mes-lb.sh /docker-entrypoint.d/25-mes-lb.sh
 COPY --from=build /build/dist /usr/share/nginx/html
 EXPOSE 80

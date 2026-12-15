@@ -1,13 +1,21 @@
 package com.ktg.common.core.redis;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.BoundSetOperations;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -241,6 +249,47 @@ public class RedisCache
      */
     public Collection<String> keys(final String pattern)
     {
-        return redisTemplate.keys(pattern);
+        Set<String> keys = new LinkedHashSet<>();
+        scan(pattern, (connection, batch) -> batch.forEach(key -> keys.add(new String(key, StandardCharsets.UTF_8))));
+        return keys;
+    }
+
+    /** 仅接受字面前缀，避免缓存名中的通配符误删其他命名空间。 */
+    public void deleteByPrefix(String prefix)
+    {
+        if (prefix == null || prefix.trim().isEmpty())
+        {
+            throw new IllegalArgumentException("Redis 缓存前缀不能为空");
+        }
+        String pattern = prefix.replace("\\", "\\\\").replace("*", "\\*")
+                .replace("?", "\\?").replace("[", "\\[") + "*";
+        scan(pattern, (connection, batch) -> connection.unlink(batch.toArray(new byte[0][])));
+    }
+
+    // SCAN 的 COUNT 是提示值，另外限制每次 UNLINK 的实际键数。
+    private void scan(String pattern, BiConsumer<RedisConnection, List<byte[]>> consumer)
+    {
+        final int batchSize = 256;
+        ScanOptions options = ScanOptions.scanOptions().match(pattern).count(batchSize).build();
+        redisTemplate.execute((RedisCallback<Void>) connection -> {
+            try (Cursor<byte[]> cursor = connection.scan(options))
+            {
+                List<byte[]> batch = new ArrayList<>(batchSize);
+                while (cursor.hasNext())
+                {
+                    batch.add(cursor.next());
+                    if (batch.size() == batchSize)
+                    {
+                        consumer.accept(connection, batch);
+                        batch.clear();
+                    }
+                }
+                if (!batch.isEmpty())
+                {
+                    consumer.accept(connection, batch);
+                }
+            }
+            return null;
+        });
     }
 }

@@ -1,6 +1,6 @@
 package com.ktg.framework.aspectj;
 
-import java.util.Objects;
+import java.lang.reflect.Method;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
@@ -8,6 +8,7 @@ import org.aspectj.lang.annotation.Pointcut;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.annotation.Order;
@@ -16,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.ktg.common.annotation.DataSource;
 import com.ktg.common.enums.DataSourceType;
-import com.ktg.common.utils.StringUtils;
 import com.ktg.framework.datasource.DynamicDataSourceContextHolder;
 
 /**
@@ -43,7 +43,8 @@ public class DataSourceAspect
     {
         DataSource dataSource = getDataSource(point);
 
-        if (StringUtils.isNotNull(dataSource))
+        String previous = DynamicDataSourceContextHolder.getDataSourceType();
+        if (dataSource != null)
         {
             // 事务方法在 doBegin 取连接时 isActualTransactionActive() 仍为 false，
             // 因此必须在切面层强制主库，否则 @DataSource(SLAVE)+@Transactional 会把事务连接绑到从库（DB-02）
@@ -57,8 +58,14 @@ public class DataSourceAspect
         }
         finally
         {
-            // 销毁数据源 在执行方法之后
-            DynamicDataSourceContextHolder.clearDataSourceType();
+            if (previous == null)
+            {
+                DynamicDataSourceContextHolder.clearDataSourceType();
+            }
+            else
+            {
+                DynamicDataSourceContextHolder.setDataSourceType(previous);
+            }
         }
     }
 
@@ -68,7 +75,8 @@ public class DataSourceAspect
     private boolean isTransactional(ProceedingJoinPoint point)
     {
         MethodSignature signature = (MethodSignature) point.getSignature();
-        if (AnnotatedElementUtils.hasAnnotation(signature.getMethod(), Transactional.class))
+        if (AnnotatedElementUtils.hasAnnotation(targetMethod(point), Transactional.class)
+                || AnnotatedElementUtils.hasAnnotation(signature.getMethod(), Transactional.class))
         {
             return true;
         }
@@ -82,12 +90,18 @@ public class DataSourceAspect
     public DataSource getDataSource(ProceedingJoinPoint point)
     {
         MethodSignature signature = (MethodSignature) point.getSignature();
-        DataSource dataSource = AnnotationUtils.findAnnotation(signature.getMethod(), DataSource.class);
-        if (Objects.nonNull(dataSource))
+        DataSource dataSource = AnnotationUtils.findAnnotation(targetMethod(point), DataSource.class);
+        if (dataSource == null)
         {
-            return dataSource;
+            dataSource = AnnotationUtils.findAnnotation(signature.getMethod(), DataSource.class);
         }
+        return dataSource != null ? dataSource : AnnotationUtils.findAnnotation(point.getTarget().getClass(), DataSource.class);
+    }
 
-        return AnnotationUtils.findAnnotation(signature.getDeclaringType(), DataSource.class);
+    // JDK 代理的签名指向接口，读写路由及事务注解通常声明在实现方法上。
+    private Method targetMethod(ProceedingJoinPoint point)
+    {
+        Method method = ((MethodSignature) point.getSignature()).getMethod();
+        return AopUtils.getMostSpecificMethod(method, point.getTarget().getClass());
     }
 }

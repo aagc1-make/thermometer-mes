@@ -6,6 +6,8 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 COPY backend/ktg-mes/ ./
+# 容器只打包仓库模板，实际连接参数由 Compose 注入，避免本机凭据进入镜像。
+RUN cd ktg-admin/src/main/resources && cp application-druid.example.yml application-druid.yml
 # COMP-01：将仓库内预置的 Log4j2 2.17.2 离线构件同步进 Maven 本地仓库，支持离线/弱网构建
 RUN --mount=type=cache,target=/root/.m2 \
     mkdir -p /root/.m2/repository \

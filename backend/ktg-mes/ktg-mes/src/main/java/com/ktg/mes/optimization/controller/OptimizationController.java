@@ -289,6 +289,22 @@ public class OptimizationController
         return AjaxResult.success(screenSummaryService.summary());
     }
 
+    // 生产汇总沿用原报工列表的权限，销售地图继续独立按销售权限校验。
+    @PreAuthorize("@ss.hasPermi('mes:pro:feedback:list')")
+    @ApiOperation("大屏生产指标、14 天合格产量、工单及设备状态")
+    @GetMapping("/screen/production")
+    public AjaxResult screenProduction(@RequestParam(value = "sections", required = false) String sections)
+    {
+        try
+        {
+            return AjaxResult.success(screenSummaryService.production(sections));
+        }
+        catch (IllegalArgumentException ex)
+        {
+            return AjaxResult.error(400, "sections 仅支持 workorder、feedback、stock、machinery，多个分区使用逗号分隔");
+        }
+    }
+
     @ApiOperation("大屏区域分布")
     @GetMapping("/screen/region")
     public AjaxResult region()

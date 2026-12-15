@@ -35,7 +35,7 @@ import java.util.List;
 public class DvMachineryController extends BaseController
 {
     /** 设备台账属高频主数据，读多写少，走两级缓存（CACHE-01） */
-    private static final String CACHE_NAME = "dv_machinery_list";
+    private static final String CACHE_NAME = IDvMachineryService.LIST_CACHE;
 
     /** 缓存有效期（秒），写操作会主动失效 */
     private static final long CACHE_TTL_SECONDS = 300L;
@@ -136,13 +136,7 @@ public class DvMachineryController extends BaseController
         if(UserConstants.NOT_UNIQUE.equals(dvMachineryService.checkRecptCodeUnique(dvMachinery))){
             return  AjaxResult.error("编号已存在！");
         }
-        AjaxResult result = dvMachineryService.updateDvMachinery(dvMachinery);
-        evictListCache();
-        if (Integer.valueOf(HttpStatus.SUCCESS).equals(result.get(AjaxResult.CODE_TAG)))
-        {
-            notifyScreen("edit", dvMachinery);
-        }
-        return result;
+        return dvMachineryService.updateDvMachinery(dvMachinery);
     }
 
     /**

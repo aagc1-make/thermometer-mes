@@ -45,7 +45,7 @@ public class OrderConfirmConsumer
     private GraphIncrementalSyncService graphIncrementalSyncService;
 
     @RabbitListener(queues = MqConstants.ORDER_QUEUE, containerFactory = "mesListenerContainerFactory",
-            autoStartup = "${MES_MQ_ENABLED:false}")
+            autoStartup = "#{environment.getProperty('mes.mq.enabled', T(Boolean), false)}")
     public void onMessage(String body)
     {
         MqMessage message;

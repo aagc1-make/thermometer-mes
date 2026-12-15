@@ -36,6 +36,28 @@
 
 ## 快速开始
 
+### Docker Compose 整套部署
+
+安装 Docker Compose v2 和 Python 3，在项目根目录执行以下命令。Windows 可将 `python3` 换成 `py -3`。
+
+```sh
+python3 scripts/mes-preflight.py --init
+docker compose up -d --build
+docker compose ps
+```
+
+首次初始化会生成含随机密码的 `.env` 和供本地 Maven 使用的 `application-druid.yml`，已有文件会保留。请妥善保存 `.env`，已有数据卷时需使用原密码。容器从仓库模板构建，通过环境变量读取连接信息。本地 Maven 默认单库，Compose 启用一主两从。
+
+遇到宿主端口占用时，调整 `.env` 中对应的端口，执行 `python3 scripts/mes-preflight.py` 复查。修改 MinIO 端口时同步调整 `MINIO_PUBLIC_URL`。预检只验证配置与宿主端口，服务是否就绪请查看 `docker compose ps`。前端默认访问 `http://localhost/`，实际端口以 `FRONTEND_PORT` 为准。
+
+在 `.env` 中设置 `MES_LB_ALGORITHM` 为 `round_robin`、`least_conn` 或 `ip_hash`。首次升级需构建新镜像，后续更改后执行 `docker compose up -d --no-deps frontend`。可用 `docker compose exec frontend cat /etc/nginx/mes-lb.inc` 核对当前策略。运行 `python3 scripts/lb-compare.py` 可独立验证三种算法，详见 [P0 联调报告](perf/p0-integration.md)。
+
+回归脚本 `scripts/regression-core.ps1` 默认读取本地端口。启用验证码时，先正常登录，再通过当前 PowerShell 进程的 `MES_REGRESSION_TOKEN` 提供有效会话令牌（不含 Bearer 前缀）。令牌不要写入仓库。该脚本会上传测试文件、执行导出等操作，请在测试环境运行。
+
+### 本地开发
+
+以下步骤适用于直接在本机运行后端与前端。
+
 ### 1. 准备中间件
 
 ```powershell
@@ -176,6 +198,8 @@ Dify 按 PRD 作为必须项：一轮问答在 Dify 里依次经过问题改写�
 设计、安全边界与验收记录见 [人脸登录说明](docs/face-login.md)。
 
 ## 演示与测试脚本
+
+构建后端 JAR 和前端 dist 后，在根目录执行 `python3 scripts/regression-p2.py`。脚本使用随机项目名启动独立的 Docker Compose 环境，检查数据库迁移、三实例路由、缓存失效、局部刷新、告警和图谱一致性，结束后清理临时环境。详见 [P2 回归与调优记录](perf/p2-integration.md)。
 
 > 需要 Node 20；先在 `ktg-mes-ui` 安装依赖。以下命令在项目根目录执行。
 

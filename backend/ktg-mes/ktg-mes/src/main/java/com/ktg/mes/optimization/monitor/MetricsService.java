@@ -56,6 +56,11 @@ public class MetricsService
         line(text, "mes_http_qps_10s", "HTTP QPS over last 10s", requestMetrics.qpsLast10s());
         line(text, "mes_http_qps_60s", "HTTP QPS over last 60s", requestMetrics.qpsLast60s());
 
+        Map<String, Object> latency = requestMetrics.latency();
+        line(text, "mes_http_duration_avg_ms_60s", "Average request duration in ms over 60s", latency.get("avgMs"));
+        line(text, "mes_http_duration_max_ms_60s", "Maximum request duration in ms over 60s", latency.get("maxMs"));
+        line(text, "mes_http_slow_requests_60s", "Requests at or over latency threshold in 60s", latency.get("slowCount"));
+
         for (Map<String, Object> pool : druid())
         {
             String name = String.valueOf(pool.get("name")).replace("\"", "");

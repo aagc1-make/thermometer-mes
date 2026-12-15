@@ -27,7 +27,8 @@ public class DirectQueueHandler {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @RabbitListener(queues = "iot.original.mes", autoStartup = "${MES_MQ_ENABLED:false}")
+    @RabbitListener(queues = "iot.original.mes",
+            autoStartup = "#{environment.getProperty('mes.mq.enabled', T(Boolean), false)}")
     public void directHandlerRegister_origin(String message) {
         try {
             @SuppressWarnings("unchecked")

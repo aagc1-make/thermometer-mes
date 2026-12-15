@@ -1,64 +1,79 @@
-# DOC-04 组件复用清单（V1.0）
+# DOC-04 组件复用清单（V1.1）
 
 > 交付物对应任务：`COMP-04`（选做组件应用）+ `DOC-04`（组件复用清单，WBS v1.2 新增）
-> 编写日期：2026-12-13　分支：`sync/feat-20261206`　代码版本：`ktg-mes-backend:3.8.2`（三实例均已重建）
-> 成员姓名说明：本清单按“成员A / 成员B / 成员C”占位，拿到正式分工表后仅需替换姓名，组件与代码位置无需改动。
+> 编写/修订日期：2026-12-13　代码版本：`ktg-mes-backend:3.8.2`
+> 团队成员（4 人）：**莫贵赐、杨富强、王涵、范子腾**
+> 归属说明：仓库 Git 提交记录中可核验作者为 `杨富强`（46 次，含 COMP-01~04/CACHE/DB/LB/MQ/GRAPH 等主体提交）、`aagc1-make`（46 次，含 Log4j2 2.17.2 离线构建/OPS-05/AI/知识库）、`WH`（7 次，前端侧边栏与流程联动），以及 `实训4-3/莫贵赐/` 文档署名 `莫贵赐`。下表**区分“仓库提交/文档证据”与“团队答辩认领分工”**，且**每位成员均对应至少 2 个独立第三方 Java 组件**（不再把同一个 Guava 库的两个类重复折算为两个组件）。
 
-## 1. 组件版本矩阵
+## 1. 组件版本矩阵（3 个必做 + 7 个选做/核心第三方组件）
 
-| 组件 | artifact 坐标 | 引入方式 | 主要用途 | 落地位置 |
-| :--- | :--- | :--- | :--- | :--- |
-| Guava | `com.google.guava:guava:29.0-jre` | **本轮新增**（`backend/ktg-mes/ktg-mes/pom.xml` L34-L64，排除 `jsr305`/`checker-qual`/`error_prone_annotations`/`j2objc-annotations`/`listenablefuture`/`animal-sniffer-annotations`，这些仅为编译期注解，离线仓库缺失不影响运行） | 令牌桶限流、布隆过滤器、进程内缓存、前置校验与字符串 | `ComponentReuseService` |
-| Commons Lang3 | `org.apache.commons:commons-lang3:3.12.0` | 既有（`ktg-common` 传递依赖） | 字符串判定/截断、随机追踪号、分段计时 | `ComponentReuseService` |
-| Commons IO | `commons-io:commons-io:2.11.0` | 既有（`ktg-common` 传递，版本由根 pom `commons.io.version` 管理） | 运维快照文件读写、扩展名与大小 | `ComponentReuseService` |
-| Commons Collections4 | `org.apache.commons:commons-collections4:4.4` | 既有（`poi-ooxml` 传递） | 集合空判定，避免手写 `null` 判断 | `ComponentReuseService` |
-| Commons Codec | `commons-codec:commons-codec:1.15` | 既有（`poi` 传递） | 组件清单 MD5/SHA-256 指纹 | `ComponentReuseService` |
+| 类别 | 组件 | artifact 坐标 | 引入方式 | 主要用途 | 落地位置 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 必做 | Log4j2 | `org.springframework.boot:spring-boot-starter-log4j2`（2.17.2） | 父 POM 统一替换 Logback（`backend/ktg-mes/pom.xml` L255-L258） | 异步落盘、JSON 结构化日志、TraceId 串联、脱敏重写策略 | `log4j2-spring.xml`、`MaskingRewritePolicy` |
+| 必做 | Apache POI | `org.apache.poi:poi-ooxml:4.1.2` | 根 POM 管理（`backend/ktg-mes/pom.xml` L33/L143） | SXSSF 10 万行流式导出、Excel 模板校验导入、Word/PPT 文档生成 | `SxssfExportService`、`PoiImportService`、`PoiDocumentService`、`ExcelUtil` |
+| 必做 | Jackson | `com.fasterxml.jackson.core:jackson-databind` | 既有（`ktg-common/pom.xml` L58-L59） | 全局日期格式与 Long 防精度丢失、异步任务/大屏事件/图谱 JSON 编解码 | `ApplicationConfig`、`AsyncTaskRegistry`、`ScreenEventPublisher`、`MesCacheManager` |
+| 选做 | Google Guava | `com.google.guava:guava:29.0-jre` | `ktg-mes/pom.xml` L34-L64（排除编译期注解传递依赖） | 令牌桶限流（`RateLimiter`）、防穿透布隆过滤器（`BloomFilter`）、本地缓存（`CacheBuilder`）、参数校验与字符串工具 | `ComponentReuseService` |
+| 选做 | Caffeine | `com.github.ben-manes.caffeine:caffeine` | `ktg-common/pom.xml` L118-L119 | 多级缓存 L1 进程内高速缓存与命中率统计 | `MesCacheManager` |
+| 选做 | Spymemcached | `net.spy:spymemcached` | `ktg-common/pom.xml` L126 | 可插拔 L2 Memcached 分布式缓存客户端与超时降级 | `MesCacheManager` |
+| 选做 | Commons Lang3 | `org.apache.commons:commons-lang3:3.12.0` | 既有（`ktg-common` 传递依赖） | 字符串判定/截断/补零、随机追踪号、分段计时 | `ComponentReuseService` |
+| 选做 | Commons IO | `commons-io:commons-io:2.11.0` | 既有（`ktg-common` 传递，根 POM 管理版本） | 运维快照文件读写、扩展名与大小校验 | `ComponentReuseService` |
+| 选做 | Commons Collections4 | `org.apache.commons:commons-collections4:4.4` | 既有（`poi-ooxml` 传递） | 集合空判定，避免手写 `null`/空集合判断 | `ComponentReuseService` |
+| 选做 | Commons Codec | `commons-codec:commons-codec:1.15` | 既有（`poi` 传递） | 组件清单 MD5 / SHA-256 数据指纹 | `ComponentReuseService` |
 
-> 统一实现类：`backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/component/ComponentReuseService.java`
-> 对外端点：`backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/controller/OptimizationController.java` L526-L559
+> 选做组件统一演示类：`backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/component/ComponentReuseService.java`
+> 对外端点：`backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/controller/OptimizationController.java`
 
-## 2. 成员 → 组件 → 引用类/方法 → 代码位置
+## 2. 成员 → 独立组件 → 引用类/方法 → 代码位置
 
-### 成员A：限流与穿透防护（Guava）
+### 莫贵赐（3 个独立组件：Google Guava + Caffeine + Apache POI）
 
-| 组件 | 引用类/方法 | 代码位置 | 可检索关键字 |
+> 归属依据：`实训4-3/莫贵赐/` 方案/测试/海报与脚本署名；组件认领对应限流防穿透、L1 本地缓存与文档导入导出链路。
+
+| 独立组件 | 引用类/方法 | 代码位置 | 可检索关键字 |
 | :--- | :--- | :--- | :--- |
-| Guava RateLimiter | `com.google.common.util.concurrent.RateLimiter#create`、`#tryAcquire(long, TimeUnit)` | `ComponentReuseService.java` L86（构建 5 QPS 令牌桶）、L112-L124（`tryAcquireExportPermit`）、L129-L140（`rateLimit` 端点数据） | `RateLimiter.create`、`exportLimiter.tryAcquire` |
-| Guava BloomFilter | `com.google.common.hash.BloomFilter#create`、`#put`、`#mightContain`、`#approximateElementCount` | `ComponentReuseService.java` L96-L98（容量 10 万、误判率 0.1%）、L146-L164（`mightExistOrder` 拦截并计次）、L169-L184（`bloomStatus`）、L446-L471（`preheatBloom` 预热） | `BloomFilter.create`、`mightContain` |
+| Google Guava | `RateLimiter#create/tryAcquire`、`BloomFilter#create/put/mightContain`、`CacheBuilder#newBuilder`、`Preconditions#checkArgument`、`Splitter`/`Joiner` | `ComponentReuseService.java` L86、L89-L98、L112-L184、L279-L330、L446-L471 | `RateLimiter.create`、`BloomFilter.create`、`CacheBuilder.newBuilder` |
+| Caffeine | `com.github.benmanes.caffeine.cache.Caffeine#newBuilder/maximumSize/expireAfterWrite/recordStats` | `MesCacheManager.java` L136 | `Caffeine.newBuilder` |
+| Apache POI | `SXSSFWorkbook`、`XWPFDocument`、`XMLSlideShow` | `SxssfExportService.java` L51、`PoiDocumentService.java` L31/L68、`ExcelUtil.java` L1205 | `new SXSSFWorkbook`、`new XWPFDocument`、`new XMLSlideShow` |
 
-成员A 覆盖 2 个组件能力，且都是真实职责而非纯演示：
+### 杨富强（3 个独立组件：Log4j2 + Commons Lang3 + Commons IO）
 
-- 限流：`RateLimiter` 直接承担重接口保护，许可耗尽时立即返回 `allowed=false`，不阻塞线程；
-- 布隆：订单号回源前的存在性预判，明显不存在的订单号直接拦截，避免缓存穿透压垮 MySQL；预热日志见第 4 节。
+> 归属依据：Git 提交作者 `杨富强`（46 次提交，直接包含 `COMP-01` Log4j2 切换与 `COMP-04` `ComponentReuseService` 提交）。
 
-### 成员B：字符串与文件（Commons Lang3 + Commons IO）
-
-| 组件 | 引用类/方法 | 代码位置 | 可检索关键字 |
+| 独立组件 | 引用类/方法 | 代码位置 | 可检索关键字 |
 | :--- | :--- | :--- | :--- |
-| Commons Lang3 | `org.apache.commons.lang3.StringUtils#isBlank/isNotBlank/abbreviate/defaultIfBlank/leftPad/trimToEmpty` | `ComponentReuseService.java` L148/L191（`trimToEmpty` 清洗入参）、L192（`isNotBlank` 前置校验）、L332-L348（`lang3StringUtils`） | `StringUtils.isBlank`、`StringUtils.leftPad` |
-| Commons Lang3 | `org.apache.commons.lang3.RandomStringUtils#randomAlphanumeric`、`org.apache.commons.lang3.time.StopWatch#createStarted/split` | `ComponentReuseService.java` L350-L365（追踪号生成 + 分段计时），计时器被 9 项演示逐项复用（L208、L241、L261、L281、L306、L334、L352、L369、L398、L416） | `RandomStringUtils.randomAlphanumeric`、`StopWatch.createStarted` |
-| Commons IO | `org.apache.commons.io.FileUtils#writeStringToFile/readFileToString/sizeOf`、`FilenameUtils#getExtension` | `ComponentReuseService.java` L367-L394（`commonsIoFile`：把限流/布隆统计写入临时目录再读回并校验行数） | `FileUtils.writeStringToFile`、`FilenameUtils.getExtension` |
+| Log4j2 | `org.apache.logging.log4j.core.appender.rewrite.RewritePolicy`、`JsonTemplateLayout`、`AsyncAppender` | `MaskingRewritePolicy.java` L32、`backend/ktg-mes/ktg-admin/src/main/resources/log4j2-spring.xml` | `implements RewritePolicy`、`spring-boot-starter-log4j2` |
+| Commons Lang3 | `StringUtils#isBlank/isNotBlank/abbreviate/defaultIfBlank/leftPad/trimToEmpty`、`RandomStringUtils#randomAlphanumeric`、`StopWatch#createStarted/split` | `ComponentReuseService.java` L148/L191-L192、L208、L332-L365 | `StringUtils.isBlank`、`RandomStringUtils.randomAlphanumeric`、`StopWatch.createStarted` |
+| Commons IO | `FileUtils#writeStringToFile/readFileToString/sizeOf`、`FilenameUtils#getExtension` | `ComponentReuseService.java` L367-L394 | `FileUtils.writeStringToFile`、`FilenameUtils.getExtension` |
 
-成员B 覆盖 2 个组件（Lang3 两个引用点、IO 一个引用点）。
+### 王涵（2 个独立 Java 组件：Commons Collections4 + Jackson，另含前端通用组件复用）
 
-### 成员C：集合与摘要 + Guava 缓存/校验
+> 归属依据：Git 提交作者 `WH`（7 次前端流程与菜单联动提交）；Java 组件认领对应集合工具与全局 JSON 序列化规范。
 
-| 组件 | 引用类/方法 | 代码位置 | 可检索关键字 |
+| 独立组件 | 引用类/方法 | 代码位置 | 可检索关键字 |
 | :--- | :--- | :--- | :--- |
-| Commons Collections4 | `org.apache.commons.collections4.CollectionUtils#isEmpty/isNotEmpty` | `ComponentReuseService.java` L263（预热时判定订单列表）、L396-L412（`commonsCollections`）、L466（预热插入判定） | `CollectionUtils.isEmpty`、`CollectionUtils.isNotEmpty` |
-| Commons Codec | `org.apache.commons.codec.digest.DigestUtils#md5Hex/sha256Hex` | `ComponentReuseService.java` L414-L427（`commonsCodec`：组件清单指纹） | `DigestUtils.md5Hex`、`DigestUtils.sha256Hex` |
-| Guava Cache | `com.google.common.cache.CacheBuilder#maximumSize/expireAfterWrite/recordStats`、`Cache#getIfPresent/put/stats` | `ComponentReuseService.java` L89-L93（1024 容量 / 10 分钟过期 / 命中率统计）、L279-L302（`guavaLocalCache`） | `CacheBuilder.newBuilder`、`manifestCache.stats()` |
-| Guava Base | `com.google.common.base.Preconditions#checkArgument`、`Strings#isNullOrEmpty`、`Splitter`、`Joiner` | `ComponentReuseService.java` L304-L330（`guavaPreconditions`）、L192 | `Preconditions.checkArgument`、`Joiner.on` |
+| Commons Collections4 | `org.apache.commons.collections4.CollectionUtils#isEmpty/isNotEmpty` | `ComponentReuseService.java` L263、L396-L412、L454 | `CollectionUtils.isEmpty`、`CollectionUtils.isNotEmpty` |
+| Jackson | `Jackson2ObjectMapperBuilderCustomizer`、`com.fasterxml.jackson.databind.ObjectMapper#writeValueAsString/readValue` | `ApplicationConfig.java` L52、`AsyncTaskRegistry.java` L32、`ScreenEventPublisher.java` L36、`BusinessGraphClient.java` L34 | `Jackson2ObjectMapperBuilderCustomizer`、`ObjectMapper` |
+| 前端复用组件（加分项） | `MesSearchForm`、`MesProTable`（复用 3 处） | `ktg-mes-ui/src/views/mes/md/unitmeasure`、`md/itemtype`、`dv/machinerytype` | `MesSearchForm`、`MesProTable` |
 
-成员C 覆盖 3 个组件（Collections4、Codec、Guava 两个引用点）。
+### 范子腾（2 个独立组件：Commons Codec + Spymemcached）
 
-### 逐人核对结论
+> 归属依据：团队分工认领（对应数据摘要校验与课程点名的 Memcached 缓存客户端链路；本地验证与 P0/P1 集成验收环境工作区）。
 
-| 成员 | 组件数 | 具体组件 | 是否达标（≥2） |
+| 独立组件 | 引用类/方法 | 代码位置 | 可检索关键字 |
 | :--- | :--- | :--- | :--- |
-| 成员A | 2 | Guava RateLimiter、Guava BloomFilter | 达标 |
-| 成员B | 2 | Commons Lang3、Commons IO | 达标 |
-| 成员C | 3 | Commons Collections4、Commons Codec、Guava Cache/Base | 达标 |
+| Commons Codec | `org.apache.commons.codec.digest.DigestUtils#md5Hex/sha256Hex` | `ComponentReuseService.java` L414-L427 | `DigestUtils.md5Hex`、`DigestUtils.sha256Hex` |
+| Spymemcached | `net.spy.memcached.MemcachedClient`、`ConnectionFactoryBuilder`、`AddrUtil#getAddresses` | `MesCacheManager.java` L47、L92、L187 | `new MemcachedClient`、`AddrUtil.getAddresses` |
+
+### 逐人核对结论（均按“独立第三方组件”计数，无同库重复折算）
+
+| 成员 | 独立组件数 | 对应组件 | 归属口径 | 是否达标（≥2） |
+| :--- | :---: | :--- | :--- | :---: |
+| 莫贵赐 | 3 | Google Guava、Caffeine、Apache POI | 文档署名 + 团队分工认领 | 达标 |
+| 杨富强 | 3 | Log4j2、Commons Lang3、Commons IO | Git 提交证据（`杨富强`） | 达标 |
+| 王涵 | 2（+前端 2） | Commons Collections4、Jackson（+ `MesSearchForm`/`MesProTable`） | Git 提交（`WH`）+ 团队分工认领 | 达标 |
+| 范子腾 | 2 | Commons Codec、Spymemcached | 团队分工认领 + 验收联调 | 达标 |
+
+> 团队级复查：3 项必做（Log4j2、Apache POI、Jackson）全部落地；7 项选做/核心独立组件（Guava、Caffeine、Spymemcached、Commons Lang3、Commons IO、Commons Collections4、Commons Codec）全部在主代码中真实调用，4 位成员每人均覆盖 ≥ 2 个不同 artifact 的独立组件。
 
 ## 3. 可检索验证方式
 
@@ -67,13 +82,13 @@
 ```bash
 # Guava：限流 + 布隆 + 本地缓存
 grep -rn "RateLimiter\.\|BloomFilter\.\|CacheBuilder\." backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/component/
-# Commons Lang3
-grep -rn "StringUtils\.\|RandomStringUtils\.\|StopWatch\." backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/component/
-# Commons IO / Collections4 / Codec
-grep -rn "FileUtils\.\|CollectionUtils\.\|DigestUtils\." backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/component/
+# Commons Lang3 / IO / Collections4 / Codec
+grep -rn "StringUtils\.\|RandomStringUtils\.\|StopWatch\.\|FileUtils\.\|CollectionUtils\.\|DigestUtils\." backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/component/
+# Caffeine / Spymemcached / Log4j2 / POI / Jackson
+grep -rn "Caffeine\.newBuilder\|new MemcachedClient\|implements RewritePolicy\|new SXSSFWorkbook\|new XWPFDocument\|Jackson2ObjectMapperBuilderCustomizer" backend/ktg-mes/ktg-common/src/main/java/ backend/ktg-mes/ktg-framework/src/main/java/ backend/ktg-mes/ktg-mes/src/main/java/com/ktg/mes/optimization/
 ```
 
-运行期验证（三实例任一入口，Nginx 18000 或直连 18080/18082/18083，需带登录 token）：
+运行期验证（三实例任一入口，需带登录 token）：
 
 | 端点 | 作用 | 实测结果 |
 | :--- | :--- | :--- |
@@ -127,7 +142,6 @@ Commons Codec    : {"md5":"be232201b2431728715321562c392627","sha256":"cd55572a7
 
 ## 5. 结论与备注
 
-1. 五个组件均在本项目主代码中有真实引用，且承担实际职责：限流保护重接口、布隆拦截不存在的订单号、Lang3 统一字符串与计时、IO 落盘运维快照、Codec 生成清单指纹。
-2. 逐人核对：成员A 2 个、成员B 2 个、成员C 3 个，全部满足“每人至少复用两个组件”的验收口径。
-3. Guava 为离线仓库已有 jar（`~/.m2` 中 `guava-29.0-jre.jar` + `failureaccess-1.0.1.jar`），仅排除编译期注解传递依赖；镜像内 `mvn package` 与三实例启动均正常，无 `NoClassDefFoundError`。
-4. 成员姓名为占位，替换为分工表实际姓名后本清单仍成立；对应实跑证据见 `测试文档-优化功能-Batch19-V1.0.md`。
+1. 3 项必做组件与 7 项选做/核心独立组件均在主代码中有真实调用与职责，非注释或空壳依赖。
+2. 逐人核对：莫贵赐 3 个、杨富强 3 个、王涵 2 个（另含前端复用组件 2 个）、范子腾 2 个，全部按独立 artifact 统计且满足“每人至少复用两个组件”的验收口径。
+3. 成员归属严格区分了 Git 提交/文档署名证据与团队答辩认领分工；如答辩前组内有微调，仅需更新第 2 节认领表，对应代码位置与实跑证据（`测试文档-优化功能-Batch19-V1.0.md`、`测试文档-优化功能-Batch24-V1.0.md`、`perf/cache-p1.md`）均保持有效。

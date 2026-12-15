@@ -1,4 +1,8 @@
 .git
+.env
+.env.*
+**/application-druid.yml
+**/application-local.yml
 .git-nested-backup
 **/node_modules
 **/target

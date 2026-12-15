@@ -27,11 +27,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 @Service
 public class BusinessGraphService
 {
-    private static final String[] BUSINESS_LABELS = {
+    static final String[] BUSINESS_LABELS = {
             "MesSalesOrder", "MesWorkorder", "MesBatch", "MesItem", "MesOqc", "MesShipment"
     };
 
-    private static final String[] RELATION_TYPES = {
+    static final String[] RELATION_TYPES = {
             "GENERATES_WORKORDER", "PRODUCES_ITEM", "PRODUCES_BATCH", "OF_ITEM",
             "HAS_OQC", "INSPECTS_ITEM", "HAS_SHIPMENT"
     };
@@ -41,6 +41,9 @@ public class BusinessGraphService
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private GraphWriteLock writeLock;
 
     public Map<String, Object> status()
     {
@@ -105,6 +108,13 @@ public class BusinessGraphService
      * GRAPH-01 / 04：全量导入业务数据，并输出 MySQL ↔ Neo4j 对账结果。
      */
     public Map<String, Object> importAll()
+    {
+        return writeLock.withLock(this::importLocked, () -> {
+            throw new IllegalStateException("业务图谱正在同步，请稍后重试");
+        });
+    }
+
+    private Map<String, Object> importLocked()
     {
         long start = System.currentTimeMillis();
         ensureSchema();

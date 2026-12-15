@@ -29,7 +29,9 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
+import com.ktg.common.cache.MesCacheManager;
 import com.ktg.mes.optimization.alert.AlertNotifyService;
+import com.ktg.mes.optimization.monitor.RequestMetrics;
 import com.ktg.mes.optimization.db.ReplicaDelayMonitor;
 import com.ktg.mes.optimization.monitor.SlowSqlService;
 import com.sun.net.httpserver.HttpServer;
@@ -154,6 +156,89 @@ class AlertNotifyServiceTest
         assertTrue(String.valueOf(status.get("fallback")).contains("SMTP"));
     }
 
+    @Test
+    void scheduledCacheWindowIgnoresManualChecksAndAllowsRecovery() throws Exception
+    {
+        AlertNotifyService service = buildService(new MockEnvironment(), healthyReplica(), noSlowSql());
+        MesCacheManager cache = mock(MesCacheManager.class);
+        inject(service, "cacheManager", cache);
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("enabled", true);
+        stats.put("lookups", 19L);
+        stats.put("hits", 0L);
+        when(cache.stats()).thenReturn(stats);
+        assertTrue(section(service.checkNow(), "cacheHitRate").containsKey("skipped"));
+
+        stats.put("lookups", 20L);
+        stats.put("hits", 16L);
+        assertEquals(false, section(service.checkNow(), "cacheHitRate").get("triggered"));
+        service.scheduledCheck();
+        stats.put("lookups", 40L);
+        stats.put("hits", 31L);
+        Map<?, ?> low = section(service.checkNow(), "cacheHitRate");
+        assertEquals(0.75D, low.get("hitRate"));
+        assertEquals(true, low.get("triggered"));
+        assertEquals("cache-hit-rate", section(low, "notify").get("type"));
+        service.scheduledCheck();
+        assertEquals(true, section(section(section(service.status(), "lastCheck"), "cacheHitRate"), "notify")
+                .get("cooldownHit"));
+        stats.put("lookups", 60L);
+        stats.put("hits", 51L);
+        assertEquals(false, section(service.checkNow(), "cacheHitRate").get("triggered"));
+        stats.put("enabled", false);
+        assertEquals("缓存已关闭", section(service.checkNow(), "cacheHitRate").get("skipped"));
+    }
+
+    @Test
+    void latencyUsesConfiguredBoundaryAndDisabledChecksDoNotDeliver() throws Exception
+    {
+        MockEnvironment env = new MockEnvironment().withProperty("mes.alert.enabled", "false")
+                .withProperty("mes.alert.http-slow-ms", "350").withProperty("mes.alert.http-slow-count", "2");
+        AlertNotifyService service = buildService(env, healthyReplica(), noSlowSql());
+        RequestMetrics metrics = new RequestMetrics(env);
+        inject(service, "requestMetrics", metrics);
+        metrics.record("/list", 200, 349L);
+        metrics.record("/list", 200, 350L);
+        assertEquals(false, section(service.checkNow(), "httpLatency").get("triggered"));
+        metrics.record("/items/123?name=private", 200, 500L);
+        Map<?, ?> high = section(service.checkNow(), "httpLatency");
+        assertEquals(true, high.get("triggered"));
+        assertEquals("/items/{id}", high.get("slowestPath"));
+        assertEquals("告警通知已关闭", section(high, "notify").get("skipped"));
+        assertEquals(Collections.emptyList(), service.status().get("recent"));
+    }
+
+    @Test
+    void replicaAlertChecksThresholdThreadsMasterAndCooldown() throws Exception
+    {
+        ReplicaDelayMonitor replica = mock(ReplicaDelayMonitor.class);
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("healthy", true);
+        node.put("delaySeconds", 2L);
+        snapshot.put("nodes", Collections.singletonMap("SLAVE1", node));
+        when(replica.snapshot()).thenReturn(snapshot);
+        AlertNotifyService service = buildService(new MockEnvironment(), replica, noSlowSql());
+        assertEquals(false, section(service.checkNow(), "replica").get("triggered"));
+        node.put("delaySeconds", 3L);
+        Map<?, ?> delay = section(service.checkNow(), "replica");
+        assertEquals(true, delay.get("triggered"));
+        assertEquals("replica-delay", section(delay, "notify").get("type"));
+        node.put("delaySeconds", 0L);
+        node.put("sqlThreadRunning", false);
+        assertEquals(true, section(section(service.checkNow(), "replica"), "notify").get("cooldownHit"));
+        node.put("sqlThreadRunning", true);
+        snapshot.put("masterDown", true);
+        assertEquals(true, section(service.checkNow(), "replica").get("triggered"));
+        snapshot.put("masterDown", false);
+        assertEquals(false, section(service.checkNow(), "replica").get("triggered"));
+    }
+
+    private Map<?, ?> section(Map<?, ?> data, String key)
+    {
+        return (Map<?, ?>) data.get(key);
+    }
+
     private AlertNotifyService buildService(MockEnvironment env, ReplicaDelayMonitor replica, SlowSqlService slowSql)
             throws Exception
     {
@@ -161,6 +246,8 @@ class AlertNotifyServiceTest
         inject(service, "environment", env);
         inject(service, "replicaDelayMonitor", replica);
         inject(service, "slowSqlService", slowSql);
+        inject(service, "requestMetrics", new RequestMetrics(env));
+        inject(service, "cacheManager", mock(MesCacheManager.class));
         return service;
     }
 

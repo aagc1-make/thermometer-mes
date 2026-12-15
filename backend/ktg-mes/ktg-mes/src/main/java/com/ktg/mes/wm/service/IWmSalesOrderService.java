@@ -13,6 +13,9 @@ import com.ktg.mes.wm.domain.WmSalesOrder;
  */
 public interface IWmSalesOrderService
 {
+    /** 按完整订单编号查询订单头，空白或不存在时返回 null。 */
+    WmSalesOrder selectWmSalesOrderByOrderCode(String orderCode);
+
     /**
      * 查询客户销售订单（含行）
      */

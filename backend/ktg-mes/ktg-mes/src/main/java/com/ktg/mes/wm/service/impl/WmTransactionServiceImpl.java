@@ -6,6 +6,8 @@ import com.ktg.mes.wm.mapper.PostingLockMapper;
 import java.util.Date;
 import java.util.List;
 
+import com.ktg.common.annotation.DataSource;
+import com.ktg.common.enums.DataSourceType;
 import com.ktg.common.constant.UserConstants;
 import com.ktg.common.core.domain.AjaxResult;
 import com.ktg.common.exception.BussinessException;
@@ -394,6 +396,7 @@ public class WmTransactionServiceImpl implements IWmTransactionService
      * @return 库存事务
      */
     @Override
+    @DataSource(DataSourceType.SLAVE) // 仅历史流水列表与导出读从库，过账、幂等校验及单笔详情仍走主库。
     public List<WmTransaction> selectWmTransactionList(WmTransaction wmTransaction)
     {
         return wmTransactionMapper.selectWmTransactionList(wmTransaction);

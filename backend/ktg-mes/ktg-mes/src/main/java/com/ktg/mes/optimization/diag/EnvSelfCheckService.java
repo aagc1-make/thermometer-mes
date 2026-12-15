@@ -150,10 +150,10 @@ public class EnvSelfCheckService
 
     private Map<String, Object> checkRabbitMq()
     {
-        boolean enabled = Boolean.parseBoolean(environment.getProperty("spring.rabbitmq.enabled", "false"));
+        boolean enabled = environment.getProperty("mes.mq.enabled", Boolean.class, false);
         if (!enabled)
         {
-            return component("rabbitmq", "SKIP", "spring.rabbitmq.enabled=false");
+            return component("rabbitmq", "SKIP", "mes.mq.enabled=false");
         }
         String host = environment.getProperty("spring.rabbitmq.host", "127.0.0.1");
         int port = environment.getProperty("spring.rabbitmq.port", Integer.class, 5672);

@@ -10,8 +10,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ktg.mes.optimization.screen.ScreenSummaryService;
 
 /**
  * 大屏业务事件发布器（UI-02）。
@@ -37,6 +40,9 @@ public class ScreenEventPublisher
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
 
+    @Autowired
+    private ScreenSummaryService screenSummaryService;
+
     /**
      * 发布大屏事件。
      *
@@ -45,6 +51,60 @@ public class ScreenEventPublisher
      * @param data   附带数据（单据号、状态等），可为 null
      */
     public void publish(String type, String action, Map<String, Object> data)
+    {
+        boolean transactional = TransactionSynchronizationManager.isSynchronizationActive();
+        if (transactional && "changed".equals(action))
+        {
+            // 同一事务可能包含多条库存明细。每个分区只注册一次失效及发布。
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations())
+            {
+                if (sync instanceof PendingChange && type.equals(((PendingChange) sync).type))
+                {
+                    return;
+                }
+            }
+        }
+        // MQ 设备遥测只影响事件条，不会修改设备台账。
+        if (!"device".equals(type))
+        {
+            try
+            {
+                screenSummaryService.invalidate(type);
+            }
+            catch (RuntimeException e)
+            {
+                log.warn("[screen-push] 缓存失效失败，继续推送 type={}：{}", type, e.getMessage());
+            }
+        }
+        // 失效回调已先注册。事务回滚时不发消息，避免客户端读取未提交的数据。
+        if (transactional)
+        {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new PendingChange(type, () -> send(type, action, data)));
+            return;
+        }
+        send(type, action, data);
+    }
+
+    private static class PendingChange implements TransactionSynchronization
+    {
+        private final String type;
+        private final Runnable send;
+
+        PendingChange(String type, Runnable send)
+        {
+            this.type = type;
+            this.send = send;
+        }
+
+        @Override
+        public void afterCommit()
+        {
+            send.run();
+        }
+    }
+
+    private void send(String type, String action, Map<String, Object> data)
     {
         try
         {

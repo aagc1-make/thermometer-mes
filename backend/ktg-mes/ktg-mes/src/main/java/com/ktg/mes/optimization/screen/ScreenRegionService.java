@@ -1,19 +1,15 @@
 package com.ktg.mes.optimization.screen;
 
-import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import com.ktg.common.annotation.DataSource;
 import com.ktg.common.cache.MesCacheManager;
 import com.ktg.common.enums.DataSourceType;
-import com.ktg.mes.wm.domain.WmSalesOrder;
-import com.ktg.mes.wm.service.IWmSalesOrderService;
 
 /**
  * 大屏区域分布数据。
@@ -27,7 +23,7 @@ import com.ktg.mes.wm.service.IWmSalesOrderService;
 public class ScreenRegionService
 {
     /** 缓存名 */
-    private static final String CACHE_NAME = "screen_region";
+    static final String CACHE_NAME = "screen_region";
 
     /** 缓存有效期（秒），大屏聚合允许秒级延迟 */
     private static final long CACHE_TTL_SECONDS = 30L;
@@ -40,13 +36,15 @@ public class ScreenRegionService
             "香港", "澳门"
     };
 
-    private final IWmSalesOrderService wmSalesOrderService;
+    private static final String REGION_SQL = buildSql();
+
+    private final JdbcTemplate jdbc;
 
     private final MesCacheManager mesCacheManager;
 
-    public ScreenRegionService(IWmSalesOrderService wmSalesOrderService, MesCacheManager mesCacheManager)
+    public ScreenRegionService(JdbcTemplate jdbc, MesCacheManager mesCacheManager)
     {
-        this.wmSalesOrderService = wmSalesOrderService;
+        this.jdbc = jdbc;
         this.mesCacheManager = mesCacheManager;
     }
 
@@ -61,60 +59,26 @@ public class ScreenRegionService
 
     private List<Map<String, Object>> loadRegion()
     {
-        List<WmSalesOrder> orders = wmSalesOrderService.selectWmSalesOrderList(new WmSalesOrder());
-        Map<String, RegionStat> stats = new LinkedHashMap<>();
-        if (orders != null)
-        {
-            for (WmSalesOrder order : orders)
-            {
-                String province = resolveProvince(order);
-                RegionStat stat = stats.get(province);
-                if (stat == null)
-                {
-                    stat = new RegionStat(province);
-                    stats.put(province, stat);
-                }
-                stat.count++;
-                stat.amount = stat.amount.add(order.getTotalAmount() == null ? BigDecimal.ZERO : order.getTotalAmount());
-            }
-        }
-        List<RegionStat> sorted = new ArrayList<>(stats.values());
-        sorted.sort((a, b) -> Integer.compare(b.count, a.count));
-        return sorted.stream().map(RegionStat::toMap).collect(Collectors.toList());
+        return jdbc.query(REGION_SQL, (rs, i) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", rs.getString(1));
+            row.put("value", rs.getLong(2));
+            row.put("amount", rs.getBigDecimal(3));
+            return row;
+        });
     }
 
-    private String resolveProvince(WmSalesOrder order)
+    /** 仅由固定省份常量生成，按原先匹配顺序取第一个命中，返回至多 35 个地区。 */
+    private static String buildSql()
     {
-        String text = (order.getAddress() == null ? "" : order.getAddress())
-                + " " + (order.getClientName() == null ? "" : order.getClientName());
+        StringBuilder sql = new StringBuilder("SELECT CASE ");
         for (String province : PROVINCES)
         {
-            if (text.contains(province))
-            {
-                return province;
-            }
+            sql.append("WHEN INSTR(CONCAT_WS(' ', address, client_name), '").append(province)
+                    .append("') > 0 THEN '").append(province).append("' ");
         }
-        return "其他";
-    }
-
-    private static class RegionStat
-    {
-        private final String name;
-        private int count;
-        private BigDecimal amount = BigDecimal.ZERO;
-
-        private RegionStat(String name)
-        {
-            this.name = name;
-        }
-
-        private Map<String, Object> toMap()
-        {
-            Map<String, Object> map = new LinkedHashMap<>();
-            map.put("name", name);
-            map.put("value", count);
-            map.put("amount", amount);
-            return map;
-        }
+        return sql.append("ELSE '其他' END AS province_name, COUNT(*) AS qty, COALESCE(SUM(total_amount), 0) ")
+                .append("FROM wm_sales_order GROUP BY province_name ORDER BY qty DESC, MAX(order_id) DESC")
+                .toString();
     }
 }
